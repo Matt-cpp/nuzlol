@@ -19,7 +19,7 @@
         },
         "formula": {
           "default": "linear",
-          "description": "linear : chance × kills ; compound : 1 − (1 − chance)^kills (équivaut à un tirage par kill)",
+          "description": "Calcul de la chance selon le nombre de kills sur un même champion (linear : chance × kills ; compound : 1 − (1 − chance)^kills)",
           "enum": [
             "linear",
             "compound"
@@ -129,7 +129,7 @@
       "additionalProperties": false,
       "properties": {
         "allowed": {
-          "description": "queueId Riot comptés (400 Normal Draft, 420 Solo/Duo, 440 Flex)",
+          "description": "Files de jeu dont les parties comptent",
           "items": {
             "type": "integer"
           },
@@ -174,7 +174,7 @@
       "properties": {
         "weighting": {
           "default": "kills",
-          "description": "kills : chaque champion pèse son nombre de kills ; uniform : poids égaux",
+          "description": "Chances de chaque champion tué sur la roue",
           "enum": [
             "kills",
             "uniform"

@@ -23,7 +23,7 @@ class WheelConfig(BaseModel):
 
     weighting: Literal["kills", "uniform"] = Field(
         default="kills",
-        description="kills : chaque champion pèse son nombre de kills ; uniform : poids égaux",
+        description="Chances de chaque champion tué sur la roue",
     )
 
 

@@ -9,7 +9,7 @@ from fastapi import FastAPI
 
 from nuzlol.api.container import Container, build_container
 from nuzlol.api.errors import install_error_handlers
-from nuzlol.api.routes import auth, invites, me, meta, runs
+from nuzlol.api.routes import auth, invites, me, meta, rulesets, runs
 from nuzlol.api.security import OriginCheckMiddleware
 from nuzlol.settings import Settings, get_settings
 
@@ -38,7 +38,7 @@ def create_app(container: Container | None = None, settings: Settings | None = N
         app.state.container = container
     install_error_handlers(app)
     app.add_middleware(OriginCheckMiddleware)
-    for module in (auth, me, runs, invites, meta):
+    for module in (auth, me, runs, invites, rulesets, meta):
         app.include_router(module.router)
     return app
 

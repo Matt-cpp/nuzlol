@@ -3,7 +3,7 @@
 	import { api, errorMessage } from '#lib/api.ts';
 	import ChampionIcon from '#lib/components/ChampionIcon.svelte';
 	import { champions, session, toasts } from '#lib/state.svelte.ts';
-	import type { RiotAccount, Verification } from '#lib/types.ts';
+	import type { Records, RiotAccount, Verification } from '#lib/types.ts';
 
 	let riotId = $state('');
 	let verification = $state<Verification | null>(null);
@@ -11,6 +11,11 @@
 	let search = $state('');
 	let unowned = $state<Set<number>>(new Set());
 	let dirty = $state(false);
+	let records = $state<Records | null>(null);
+
+	$effect(() => {
+		if (session.me) api.get<Records>('/me/records').then((r) => (records = r));
+	});
 
 	$effect(() => {
 		if (session.loaded && !session.me) goto('/', { replaceState: true });
@@ -128,6 +133,50 @@
 		{/if}
 	</section>
 
+	{#if records && records.runs.length}
+		<section class="card stack">
+			<h2>Mes runs et records</h2>
+			<div class="table-wrap">
+				<table>
+					<thead>
+						<tr><th scope="col">Run</th><th scope="col">Statut</th><th scope="col">Parties</th><th scope="col">Victoires</th><th scope="col">Captures</th><th scope="col">Morts</th></tr>
+					</thead>
+					<tbody>
+						{#each records.runs as run (run.run_id)}
+							<tr>
+								<td>
+									<a href="/runs/{run.run_id}">{run.name}</a>
+									{#if run.previous_run_id}<span class="badge">Relance</span>{/if}
+									{#if run.run_id === records.longest_run}<span class="badge gold">Plus longue run</span>{/if}
+									{#if run.run_id === records.most_captures}<span class="badge capture">Record de captures</span>{/if}
+								</td>
+								<td>{{ lobby: 'En préparation', active: 'En cours', finished: 'Terminée' }[run.status]}</td>
+								<td>{run.games}</td>
+								<td>{run.wins}</td>
+								<td>{run.captures}</td>
+								<td>{run.deaths}</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+			{#if records.champions.length}
+				<h3>Mes champions les plus joués</h3>
+				<div class="top">
+					{#each records.champions.slice(0, 8) as c (c.champion)}
+						<div class="top-item">
+							<ChampionIcon key={c.champion} size={40} />
+							<div>
+								<strong>{champions.name(c.champion)}</strong>
+								<div class="faint">{c.games} partie{c.games > 1 ? 's' : ''} · {Math.round((c.wins / c.games) * 100)} % de victoires · {c.kills} kills</div>
+							</div>
+						</div>
+					{/each}
+				</div>
+			{/if}
+		</section>
+	{/if}
+
 	<section class="card stack">
 		<div class="row between">
 			<h2>Champions que je ne possède pas</h2>
@@ -200,6 +249,47 @@
 
 	.champ:hover {
 		border-color: var(--line-strong);
+	}
+
+	.table-wrap {
+		overflow-x: auto;
+	}
+
+	table {
+		width: 100%;
+		border-collapse: collapse;
+		font-size: 0.9rem;
+	}
+
+	th {
+		text-align: left;
+		font-size: 0.75rem;
+		text-transform: uppercase;
+		letter-spacing: 0.06em;
+		color: var(--text-dim);
+		padding: 0.35rem 0.5rem;
+		border-bottom: 1px solid var(--line);
+	}
+
+	td {
+		padding: 0.45rem 0.5rem;
+		border-bottom: 1px solid var(--line);
+	}
+
+	td .badge {
+		margin-left: 0.4rem;
+	}
+
+	.top {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+		gap: 0.75rem;
+	}
+
+	.top-item {
+		display: flex;
+		gap: 0.6rem;
+		align-items: center;
 	}
 
 	.champ.off {

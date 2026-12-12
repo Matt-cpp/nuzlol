@@ -33,6 +33,7 @@
 				</a>
 			{/if}
 			<a href="/runs" class:current={page.url.pathname === '/runs'}>Mes runs</a>
+			<a href="/rulesets" class:current={page.url.pathname.startsWith('/rulesets')}>Règles</a>
 			<a href="/profile" class:current={page.url.pathname === '/profile'}>Profil</a>
 		</nav>
 		<div class="user">

@@ -28,8 +28,8 @@ class DropsConfig(BaseModel):
     formula: Literal["linear", "compound"] = Field(
         default="linear",
         description=(
-            "linear : chance × kills ; compound : 1 − (1 − chance)^kills "
-            "(équivaut à un tirage par kill)"
+            "Calcul de la chance selon le nombre de kills sur un même champion "
+            "(linear : chance × kills ; compound : 1 − (1 − chance)^kills)"
         ),
     )
     max_chance: float = Field(

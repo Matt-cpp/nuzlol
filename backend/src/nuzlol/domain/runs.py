@@ -14,7 +14,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nuzlol.db.base import utcnow
@@ -158,6 +159,52 @@ class RunService:
             applied = await self._apply(session, run, self._joined(owner), actor_id=owner_id)
         await self._publisher.published(run_id, applied.seq, applied.effects)
         return run_id
+
+    async def restart(self, run_id: uuid.UUID) -> uuid.UUID:
+        """Relance une run terminée : nouvelle run (lobby) avec les mêmes membres et le même
+        ruleset figé, chaînée à l'ancienne. Tout repart du choix du starter, compteur à zéro."""
+        async with self._sessions() as session:
+            old = await session.get(Run, run_id)
+            if old is None:
+                raise NotFound(f"Run inconnue : {run_id}")
+            if old.status is not RunStatus.FINISHED:
+                raise RuleViolation("run_not_finished", "Seule une run terminée peut être relancée")
+            if await session.scalar(select(Run.id).where(Run.previous_run_id == run_id)):
+                raise RuleViolation("already_restarted", "Cette run a déjà été relancée")
+            members = (
+                await session.scalars(
+                    select(RunMember)
+                    .where(RunMember.run_id == run_id)
+                    .order_by(RunMember.joined_at)
+                )
+            ).all()
+            name, kind, snapshot = old.name, old.kind, old.ruleset_snapshot
+            source = old.ruleset_source_id
+        owner = next(m for m in members if m.role is MemberRole.OWNER)
+        try:
+            new_id = await self.create_run(
+                owner_id=owner.user_id,
+                name=name,
+                kind=kind,
+                ruleset=Ruleset.from_dict(snapshot),
+                ruleset_source_id=source,
+                previous_run_id=run_id,
+            )
+        except IntegrityError as exc:  # relance simultanée
+            raise RuleViolation("already_restarted", "Cette run a déjà été relancée") from exc
+        for member in members:
+            if member.role is not MemberRole.OWNER:
+                await self.add_member(new_id, member.user_id)
+        async with self._sessions.begin() as session:
+            await session.execute(
+                update(User)
+                .where(
+                    User.id.in_([m.user_id for m in members]),
+                    (User.active_run_id == run_id) | User.active_run_id.is_(None),
+                )
+                .values(active_run_id=new_id)
+            )
+        return new_id
 
     async def add_member(
         self, run_id: uuid.UUID, user_id: uuid.UUID, role: MemberRole = MemberRole.MEMBER

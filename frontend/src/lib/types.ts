@@ -158,3 +158,104 @@ export interface WheelSpin {
 	weights: number[];
 	result: number;
 }
+
+export interface RulesetRecord {
+	id: string;
+	name: string;
+	parent_id: string | null;
+	schema_version: number;
+	config: RulesetConfig;
+	created_at: string;
+	updated_at: string;
+}
+
+export type RulesetConfig = Record<string, unknown> & { name: string; description?: string };
+
+export interface ChampionStats {
+	champion: number;
+	status: 'alive' | 'dead';
+	source: 'starter' | 'drop' | 'wheel';
+	acquired_at: string;
+	died_at: string | null;
+	games: number;
+	wins: number;
+	losses: number;
+	kills: number;
+	captures: number;
+	lifetime_games: number;
+}
+
+export interface MemberStats {
+	member_id: string;
+	games: number;
+	wins: number;
+	losses: number;
+	kills: number;
+	captures: number;
+	deaths: number;
+	champions: ChampionStats[];
+}
+
+export interface RunRecord {
+	run_id: string;
+	name: string;
+	kind: RunKind;
+	status: RunStatus;
+	started_at: string | null;
+	ended_at: string | null;
+	previous_run_id: string | null;
+	games: number;
+	wins: number;
+	captures: number;
+	deaths: number;
+}
+
+export interface Records {
+	runs: RunRecord[];
+	champions: { champion: number; games: number; wins: number; kills: number }[];
+	longest_run: string | null;
+	most_captures: string | null;
+}
+
+export interface RunEvent {
+	seq: number;
+	type: string;
+	payload: Record<string, unknown> | null;
+	original_payload: Record<string, unknown>;
+	corrected: boolean;
+	actor_user_id: string | null;
+	reason: string | null;
+	occurred_at: string;
+}
+
+export interface CorrectionPreview {
+	target_seq: number;
+	status_before: RunStatus;
+	status_after: RunStatus;
+	has_changes: boolean;
+	members: {
+		member_id: string;
+		alive_before: number[];
+		alive_after: number[];
+		dead_before: number[];
+		dead_after: number[];
+		eliminated_before: boolean;
+		eliminated_after: boolean;
+	}[];
+	skipped: { seq: number; type: string; code: string; message: string }[];
+}
+
+/** Sous-ensemble du JSON Schema produit par pydantic pour le ruleset. */
+export interface JsonSchema {
+	type?: string;
+	title?: string;
+	description?: string;
+	enum?: (string | number)[];
+	minimum?: number;
+	maximum?: number;
+	anyOf?: JsonSchema[];
+	items?: JsonSchema;
+	properties?: Record<string, JsonSchema>;
+	$ref?: string;
+	$defs?: Record<string, JsonSchema>;
+}

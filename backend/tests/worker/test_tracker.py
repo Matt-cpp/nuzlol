@@ -114,8 +114,9 @@ async def setup_player(
     async with sessions.begin() as s:
         s.add(RiotAccount(user_id=user_id, puuid=fx.player(kind), game_name="Joueur",
                           tag_line="EUW", platform="euw1", verified_at=utcnow()))  # fmt: skip
+    # Sans drop : les kills réels des fixtures ne doivent pas ajouter de capture aléatoire.
     run_id = await service.create_run(
-        owner_id=user_id, name="Run", kind=RunKind.SOLO, ruleset=ruleset()
+        owner_id=user_id, name="Run", kind=RunKind.SOLO, ruleset=ruleset(drops={"enabled": False})
     )
     await service.start_run(run_id, actor_id=user_id, champion_pool=[champion])
     await service.submit(run_id, StarterChosen(member_id=str(user_id), champion=champion))

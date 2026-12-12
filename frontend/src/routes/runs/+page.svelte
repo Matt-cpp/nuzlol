@@ -2,14 +2,17 @@
 	import { goto } from '$app/navigation';
 	import { api, errorMessage } from '#lib/api.ts';
 	import { session, toasts } from '#lib/state.svelte.ts';
-	import type { RunKind, RunSummary } from '#lib/types.ts';
+	import type { RulesetRecord, RunKind, RunSummary } from '#lib/types.ts';
 
 	let name = $state('');
 	let kind = $state<RunKind>('solo');
 	let creating = $state(false);
+	let rulesetId = $state('');
+	let rulesets = $state<RulesetRecord[]>([]);
 
 	$effect(() => {
 		if (session.loaded && !session.me) goto('/', { replaceState: true });
+		else if (session.me) api.get<RulesetRecord[]>('/rulesets').then((r) => (rulesets = r));
 	});
 
 	const runs = $derived(session.me?.runs ?? []);
@@ -20,7 +23,7 @@
 		event.preventDefault();
 		creating = true;
 		try {
-			const run = await api.post<RunSummary>('/runs', { name, kind });
+			const run = await api.post<RunSummary>('/runs', { name, kind, ruleset_id: rulesetId || null });
 			await session.refresh();
 			goto(`/runs/${run.id}`);
 		} catch (error) {
@@ -80,7 +83,16 @@
 			<label class="row"><input type="radio" bind:group={kind} value="solo" /> Solo</label>
 			<label class="row"><input type="radio" bind:group={kind} value="team" /> Équipe (chacun son roster, suivis ensemble)</label>
 		</fieldset>
-		<p class="faint">Règles par défaut : 3 starters proposés, une capture toutes les 3 parties, 5 % de drop par kill. L'éditeur de règles arrive bientôt.</p>
+		<label>
+			<span>Règles</span>
+			<select bind:value={rulesetId}>
+				<option value="">Nuzlocke classique (par défaut)</option>
+				{#each rulesets as ruleset (ruleset.id)}
+					<option value={ruleset.id}>{ruleset.name}</option>
+				{/each}
+			</select>
+		</label>
+		<p class="faint">Les règles sont figées à la création de la run. <a href="/rulesets">Gérer mes règles</a></p>
 		<button class="btn primary" type="submit" disabled={creating}>Créer la run</button>
 	</form>
 </div>

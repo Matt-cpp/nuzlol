@@ -190,7 +190,8 @@ class Run(CreatedAtMixin, Base):
     )
     ruleset_snapshot: Mapped[dict[str, Any]]
     previous_run_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("runs.id", ondelete="SET NULL")
+        ForeignKey("runs.id", ondelete="SET NULL"),
+        unique=True,  # une run terminée n'est relancée qu'une fois
     )
     seed: Mapped[bytes] = mapped_column(LargeBinary)
     seed_commitment: Mapped[str] = mapped_column(String(64))

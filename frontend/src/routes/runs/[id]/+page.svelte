@@ -4,16 +4,18 @@
 	import { ApiError, api, errorMessage } from '#lib/api.ts';
 	import ChampionIcon from '#lib/components/ChampionIcon.svelte';
 	import MemberCard from '#lib/components/MemberCard.svelte';
+	import RunStats from '#lib/components/RunStats.svelte';
 	import Wheel from '#lib/components/Wheel.svelte';
 	import { describe, gameOutcome, gameTypeLabel, queueName } from '#lib/feed.ts';
 	import { champions, session, toasts } from '#lib/state.svelte.ts';
-	import type { Effect, Game, InviteCreated, RunView, WheelSpin } from '#lib/types.ts';
+	import type { Effect, Game, InviteCreated, MemberStats, RunSummary, RunView, WheelSpin } from '#lib/types.ts';
 
 	const runId = $derived(page.params.id ?? '');
 
 	let run = $state<RunView | null>(null);
 	let games = $state<Game[]>([]);
 	let feed = $state<Effect[]>([]);
+	let stats = $state<MemberStats[]>([]);
 	let connected = $state(false);
 	let wheelQueue = $state<WheelSpin[]>([]);
 	// Pendant une roue, la page n'est pas rafraîchie : le résultat ne doit pas apparaître
@@ -41,14 +43,16 @@
 
 	async function loadAll() {
 		try {
-			const [view, gameList, effects] = await Promise.all([
+			const [view, gameList, effects, statList] = await Promise.all([
 				api.get<RunView>(`/runs/${runId}`),
 				api.get<Game[]>(`/runs/${runId}/games`),
-				api.get<Effect[]>(`/runs/${runId}/feed?limit=1000`)
+				api.get<Effect[]>(`/runs/${runId}/feed?limit=1000`),
+				api.get<MemberStats[]>(`/runs/${runId}/stats`)
 			]);
 			run = view;
 			games = gameList;
 			feed = effects;
+			stats = statList;
 		} catch (error) {
 			if (error instanceof ApiError && error.status === 404) {
 				toasts.push('Run introuvable', 'error');
@@ -60,13 +64,15 @@
 	}
 
 	async function refreshAfterEffects() {
-		const [view, gameList, effects] = await Promise.all([
+		const [view, gameList, effects, statList] = await Promise.all([
 			api.get<RunView>(`/runs/${runId}`),
 			api.get<Game[]>(`/runs/${runId}/games`),
-			api.get<Effect[]>(`/runs/${runId}/feed?after_seq=${lastSeq}&limit=1000`)
+			api.get<Effect[]>(`/runs/${runId}/feed?after_seq=${lastSeq}&limit=1000`),
+			api.get<MemberStats[]>(`/runs/${runId}/stats`)
 		]);
 		run = view;
 		games = gameList;
+		stats = statList;
 		const known = new Set(feed.map((e) => `${e.event_seq}-${e.idx}`));
 		feed = [...feed, ...effects.filter((e) => !known.has(`${e.event_seq}-${e.idx}`))];
 	}
@@ -125,6 +131,17 @@
 			await api.put('/me/active-run', { run_id: runId });
 			await session.refresh();
 		}, 'Tes parties comptent maintenant pour cette run');
+
+	async function restart() {
+		if (!confirm('Relancer la run ? Une nouvelle run repart du choix du starter, avec les mêmes joueurs et les mêmes règles.')) return;
+		try {
+			const next = await api.post<RunSummary>(`/runs/${runId}/restart`);
+			await session.refresh();
+			goto(`/runs/${next.id}`);
+		} catch (error) {
+			toasts.push(errorMessage(error), 'error');
+		}
+	}
 
 	async function createInvite() {
 		try {
@@ -191,6 +208,12 @@
 			{#if isOwner && run.status === 'lobby'}
 				<button class="btn primary" onclick={start} disabled={busy}>Lancer la run</button>
 			{/if}
+			{#if isOwner && run.status === 'finished'}
+				<button class="btn primary" onclick={restart}>Relancer la run</button>
+			{/if}
+			{#if isOwner && run.status !== 'lobby'}
+				<a class="btn ghost" href="/runs/{run.id}/admin">Corrections</a>
+			{/if}
 		</div>
 	</header>
 
@@ -230,6 +253,7 @@
 				Plus aucun champion vivant. Graine du hasard révélée pour vérifier les tirages :
 				<code class="seed">{run.seed}</code>
 			</p>
+			{#if run.previous_run_id}<p class="faint"><a href="/runs/{run.previous_run_id}">Run précédente</a></p>{/if}
 		</section>
 	{/if}
 
@@ -264,7 +288,7 @@
 									{#if run.kind === 'team'}<td>{names[game.member_user_id] ?? '—'}</td>{/if}
 									<td>{#if game.champion_key}<ChampionIcon key={game.champion_key} size={30} />{/if}</td>
 									<td><span class="badge" class:capture={game.game_type === 'capture'}>{gameTypeLabel(game.game_type)}</span></td>
-									<td><span class="badge {outcome.tone}">{outcome.label}</span>{#if game.manual}<span class="faint"> (manuel)</span>{/if}</td>
+									<td><span class="badge {outcome.tone}">{outcome.label}</span>{#if game.manual}<span class="faint manual">manuel</span>{/if}</td>
 									<td>{Object.values(game.kills).reduce((a, b) => a + b, 0)}</td>
 									<td>
 										<div class="captures">
@@ -298,13 +322,26 @@
 		</aside>
 	</div>
 
+	{#if stats.some((s) => s.champions.length)}
+		<section class="card stats">
+			<h2>Statistiques</h2>
+			<RunStats {stats} {names} />
+		</section>
+	{/if}
+
 	{#if rules}
 		<details class="card rules">
 			<summary>Règles de cette run</summary>
 			<ul>
 				<li>Starters proposés : {rules.starter?.pool_size}</li>
-				<li>Une partie de capture toutes les {rules.game_type?.capture_every} parties valides{rules.game_type?.counter_scope === 'team' ? " (compteur partagé par l'équipe)" : ''}</li>
-				<li>Drop : {Math.round(Number(rules.drops?.chance_per_kill ?? 0) * 100)} % par kill sur le champion tué{rules.drops?.in_capture_games ? ', aussi en partie de capture' : ''}</li>
+				<li>Une partie de capture toutes les {rules.game_type?.capture_every} parties valides{run.kind === 'team' && rules.game_type?.counter_scope === 'team' ? " (compteur partagé par l'équipe)" : ''}</li>
+				<li>
+					{#if rules.drops?.enabled}
+						Drop : {Math.round(Number(rules.drops?.chance_per_kill ?? 0) * 100)} % par kill sur le champion tué{rules.drops?.in_capture_games ? ', aussi en partie de capture' : ''}
+					{:else}
+						Drops désactivés
+					{/if}
+				</li>
 				<li>Roue : {rules.wheel?.weighting === 'kills' ? 'pondérée par le nombre de kills' : 'chances égales'}</li>
 				<li>Captures d'une partie perdue : {rules.loss?.keep_captures ? 'gardées' : 'annulées'}</li>
 				<li>Champion hors roster : {rules.off_roster?.kill_random_champion ? 'un champion vivant au hasard meurt' : 'partie ignorée'}</li>
@@ -415,6 +452,10 @@
 		vertical-align: middle;
 	}
 
+	.manual {
+		margin-left: 0.4rem;
+	}
+
 	.captures {
 		display: flex;
 		align-items: center;
@@ -458,7 +499,8 @@
 		color: var(--win);
 	}
 
-	.rules {
+	.rules,
+	.stats {
 		margin-top: 1.5rem;
 	}
 

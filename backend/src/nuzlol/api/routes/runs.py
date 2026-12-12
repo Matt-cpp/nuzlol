@@ -31,6 +31,7 @@ from nuzlol.api.schemas import (
 from nuzlol.api.views import correction_view, run_summaries, run_view
 from nuzlol.db.base import utcnow
 from nuzlol.db.models import (
+    RulesetRecord,
     RunEffect,
     RunEvent,
     RunEventCorrection,
@@ -40,6 +41,7 @@ from nuzlol.db.models import (
     User,
 )
 from nuzlol.domain.invites import create_invite
+from nuzlol.domain.stats import MemberStats, run_stats
 from nuzlol.engine import Ruleset
 from nuzlol.engine.events import GameFinished, StarterChosen
 from nuzlol.realtime import run_event_stream
@@ -63,15 +65,27 @@ async def list_runs(user: CurrentUser, session: DbSession) -> list[RunSummary]:
 async def create_run(
     body: RunCreate, user: CurrentUser, session: DbSession, container: ContainerDep
 ) -> RunSummary:
-    if body.ruleset is None:
-        ruleset = container.default_ruleset
-    else:
+    source_id = None
+    if body.ruleset is not None and body.ruleset_id is not None:
+        raise ApiError(422, "ambiguous_ruleset", "Donner `ruleset` ou `ruleset_id`, pas les deux")
+    if body.ruleset_id is not None:
+        record = await session.get(RulesetRecord, body.ruleset_id)
+        if record is None or record.owner_id != user.id:
+            raise ApiError(404, "ruleset_not_found", "Ruleset introuvable")
+        ruleset, source_id = Ruleset.from_dict(record.config), record.id
+    elif body.ruleset is not None:
         try:
             ruleset = Ruleset.from_dict(body.ruleset)
         except ValidationError as exc:
             raise ApiError(422, "invalid_ruleset", f"Ruleset invalide : {exc.errors()}") from exc
+    else:
+        ruleset = container.default_ruleset
     run_id = await container.runs.create_run(
-        owner_id=user.id, name=body.name, kind=body.kind, ruleset=ruleset
+        owner_id=user.id,
+        name=body.name,
+        kind=body.kind,
+        ruleset=ruleset,
+        ruleset_source_id=source_id,
     )
     await _set_active_if_none(session, user.id, run_id)
     refreshed = await session.get(User, user.id)
@@ -118,6 +132,22 @@ async def live(membership: MemberDep, container: ContainerDep) -> StreamingRespo
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+@router.get("/{run_id}/stats")
+async def stats(membership: MemberDep, session: DbSession) -> list[MemberStats]:
+    """Par joueur et par champion : parties, V/D, kills, captures, durée de vie."""
+    return await run_stats(session, membership.run.id)
+
+
+@router.post("/{run_id}/restart", status_code=201)
+async def restart(membership: OwnerDep, session: DbSession, container: ContainerDep) -> RunSummary:
+    """Relance une run terminée (mêmes membres, même ruleset, retour au starter)."""
+    new_id = await container.runs.restart(membership.run.id)
+    user = await session.get(User, membership.user.id)
+    assert user is not None
+    await session.refresh(user)
+    return next(s for s in await run_summaries(session, user) if s.id == new_id)
 
 
 @router.get("/{run_id}/games")

@@ -19,7 +19,7 @@ class QueuesConfig(BaseModel):
     allowed: list[int] = Field(
         default_factory=lambda: [NORMAL_DRAFT, RANKED_SOLO_DUO, RANKED_FLEX],
         min_length=1,
-        description="queueId Riot comptés (400 Normal Draft, 420 Solo/Duo, 440 Flex)",
+        description="Files de jeu dont les parties comptent",
     )
 
 

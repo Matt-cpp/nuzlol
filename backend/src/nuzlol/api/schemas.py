@@ -93,6 +93,9 @@ class RunCreate(BaseModel):
     ruleset: dict[str, Any] | None = Field(
         default=None, description="Ruleset complet ou partiel (défaut : ruleset du serveur)"
     )
+    ruleset_id: uuid.UUID | None = Field(
+        default=None, description="Un de mes rulesets enregistrés (exclusif avec `ruleset`)"
+    )
 
 
 class StarterIn(BaseModel):
@@ -242,6 +245,22 @@ class CorrectionPreviewView(BaseModel):
 class AuthConfig(BaseModel):
     discord: bool
     dev_login: bool
+
+
+class RulesetIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    config: dict[str, Any] = Field(default_factory=dict[str, Any])
+    parent_id: uuid.UUID | None = None
+
+
+class RulesetView(Out):
+    id: uuid.UUID
+    name: str
+    parent_id: uuid.UUID | None
+    schema_version: int
+    config: dict[str, Any]
+    created_at: datetime
+    updated_at: datetime
 
 
 class ChampionView(Out):

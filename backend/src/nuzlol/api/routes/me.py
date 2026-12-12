@@ -20,6 +20,7 @@ from nuzlol.api.schemas import (
 from nuzlol.api.views import run_summaries
 from nuzlol.db.models import RiotAccount, Run, RunMember, User
 from nuzlol.domain.accounts import check_verification, start_verification
+from nuzlol.domain.stats import Records, user_records
 from nuzlol.engine.state import RunStatus
 
 router = APIRouter(prefix="/api", tags=["profil"])
@@ -39,6 +40,12 @@ async def _me(session: DbSession, user: User) -> MeView:
 @router.get("/me")
 async def get_me(user: CurrentUser, session: DbSession) -> MeView:
     return await _me(session, user)
+
+
+@router.get("/me/records")
+async def records(user: CurrentUser, session: DbSession) -> Records:
+    """Historique de mes runs, records et totaux par champion."""
+    return await user_records(session, user.id)
 
 
 @router.put("/me/unowned")

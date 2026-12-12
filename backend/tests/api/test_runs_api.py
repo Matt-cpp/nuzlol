@@ -27,8 +27,8 @@ async def create_run(client: httpx.AsyncClient, **body: Any) -> dict[str, Any]:
     return response.json()
 
 
-async def started_solo(client: httpx.AsyncClient) -> tuple[str, int]:
-    run = await create_run(client)
+async def started_solo(client: httpx.AsyncClient, **body: Any) -> tuple[str, int]:
+    run = await create_run(client, **body)
     view = (await client.post(f"/api/runs/{run['id']}/start")).json()
     offer = view["members"][0]["starter_offer"]
     chosen = await client.post(f"/api/runs/{run['id']}/starter", json={"champion": offer[0]})
@@ -134,7 +134,8 @@ async def test_cannot_join_twice_or_join_a_full_solo_run(login: Login) -> None:
 
 async def test_manual_game_history_and_correction(login: Login, champions: list[int]) -> None:
     alice = await login("alice")
-    run_id, starter = await started_solo(alice)
+    # Sans drop : la défaite corrigée doit tuer le seul champion (pas de capture aléatoire).
+    run_id, starter = await started_solo(alice, ruleset={"drops": {"enabled": False}})
     manual = await alice.post(
         f"/api/runs/{run_id}/manual-games",
         json={

@@ -16,7 +16,7 @@ Document de référence : règles du jeu retenues, architecture, schéma de donn
 | Défaite | Le champion joué meurt. Les captures de la partie (drops et roue) sont gardées ou annulées. Ordre de résolution : captures, puis mort, puis fin de run. Une capture peut donc sauver une run. | `loss.keep_captures` (true) |
 | Hors roster | Une partie jouée avec un champion hors roster ou mort est invalide et ne compte pas. Pénalité facultative : un champion vivant tiré au hasard meurt. | `off_roster.kill_random_champion` (false) |
 | Files | Normal Draft (400), Ranked Solo/Duo (420), Ranked Flex (440). Swiftplay et Quickplay ne sont pas comptées. | `queues.allowed` |
-| Fin de run | Un membre sans champion vivant est éliminé. La run se termine quand tous les membres le sont. « Relancer » crée une nouvelle run chaînée (`previous_run_id`), avec le compteur à zéro. | |
+| Fin de run | Un membre sans champion vivant est éliminé. La run se termine quand tous les membres le sont. « Relancer » (owner) crée une nouvelle run chaînée (`previous_run_id`, unique) avec les mêmes membres et le même ruleset figé : retour au choix du starter, compteur à zéro. | |
 | Plusieurs runs | Une partie compte pour une seule run : la « run active » que le joueur choisit en arrivant sur le site. Elle est figée à la détection. | |
 | Comptes Riot | Tous sur EUW. Un utilisateur peut lier plusieurs comptes vérifiés, et toutes ses parties comptent pour sa run active. | |
 | Équipe | Chaque membre a son roster. La run d'équipe permet de suivre ensemble les rosters, cimetières et parties de tous les membres. | |
@@ -80,7 +80,7 @@ api ─┬─ PostgreSQL (source de vérité : run_events + projections)
 
 ### Front (`frontend/`, SvelteKit 3 en SPA, Svelte 5)
 
-Pages : accueil et connexion (avec choix de la run active à l'arrivée s'il y en a plusieurs), mes runs, tableau de bord d'une run, invitation, profil. Le front est servi en fichiers statiques sur la même origine que l'API (proxy Vite en développement, reverse proxy en production).
+Pages : accueil et connexion (avec choix de la run active à l'arrivée s'il y en a plusieurs), mes runs, tableau de bord d'une run (avec statistiques), corrections (owner), invitation, mes règles et éditeur, profil (comptes Riot, records, champions non possédés). L'éditeur de règles est généré depuis le JSON Schema : une règle ajoutée côté serveur y apparaît sans toucher au front. Le front est servi en fichiers statiques sur la même origine que l'API (proxy Vite en développement, reverse proxy en production).
 
 ### API (`backend/src/nuzlol/api`)
 
@@ -95,9 +95,12 @@ Documentation interactive : `/api/docs`. Erreurs toujours au format `{"error": {
 | `POST /api/riot-accounts/verifications`, `…/{id}/check`, `DELETE /api/riot-accounts/{id}` | connecté | liaison Riot par icône |
 | `GET/POST /api/runs` | connecté | mes runs, création (ruleset par défaut ou personnalisé, validé puis figé) |
 | `GET /api/runs/{id}`, `/games`, `/feed`, `/events`, `/live` (SSE), `POST …/starter` | membre | vue de la run, historique, effets, journal, choix du starter |
-| `POST …/start`, `…/invites`, `…/manual-games`, `…/corrections(/preview)` | owner | lancement, invitations, saisie manuelle, corrections |
+| `GET /api/runs/{id}/stats` | membre | par joueur et par champion : parties, V/D, kills, captures, durée de vie |
+| `POST …/start`, `…/invites`, `…/manual-games`, `…/corrections(/preview)`, `…/restart` | owner | lancement, invitations, saisie manuelle, corrections, relance |
+| `GET/POST /api/rulesets`, `GET/PUT/DELETE /api/rulesets/{id}` | connecté (les siens) | rulesets enregistrés, privés ; une run en garde une copie figée |
+| `GET /api/me/records` | connecté | historique des runs, records, champions les plus joués |
 | `GET /api/invites/{code}`, `POST …/join` | connecté | aperçu et adhésion |
-| `GET /api/health`, `/champions`, `/rulesets/default`, `/rulesets/schema` | public | divers |
+| `GET /api/health`, `/champions`, `/rulesets/default`, `/rulesets/schema` | public | divers (le schéma sert à générer l'éditeur de règles) |
 
 Sécurité : les requêtes qui modifient des données doivent porter `Origin` = `PUBLIC_URL` (CSRF). Les cookies sont `HttpOnly; SameSite=Lax` (et `Secure` en HTTPS). Les tests d'autorisation découvrent automatiquement toutes les routes `{run_id}` : garde obligatoire, 404 pour un non-membre, 401 pour un anonyme, 403 pour un membre sur une route d'owner.
 
@@ -133,5 +136,5 @@ Sécurité : les requêtes qui modifient des données doivent porter `Origin` = 
 | 2 | Auth Discord, client Riot et rate limiter, liaison de compte, API des runs, invitations, saisie manuelle et corrections, tests d'autorisation | fait (backend ; le front arrive avec l'étape 4) |
 | 3 | Worker : spectator, ingestion match/timeline, rattrapage, Data Dragon (corrections manuelles : faites à l'étape 2) | fait |
 | 4 | Tableau de bord, SSE, roue animée, historique, profil (liaison Riot, champions non possédés), invitations | fait |
-| 5 | Runs d'équipe (UI), éditeur de ruleset, stats et records | |
+| 5 | Éditeur de rulesets (formulaire généré depuis le JSON Schema), stats par champion, records, page de corrections et saisie manuelle, relance d'une run terminée | fait |
 | 6 | Images Docker de prod, Caddy / Cloudflare Tunnel, sauvegardes, documentation | |
