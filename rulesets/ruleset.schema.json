@@ -1,0 +1,240 @@
+{
+  "$defs": {
+    "DropsConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": true,
+          "description": "Activer les drops sur kill",
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "chance_per_kill": {
+          "default": 0.05,
+          "description": "Probabilité de drop apportée par chaque kill",
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Chance Per Kill",
+          "type": "number"
+        },
+        "formula": {
+          "default": "linear",
+          "description": "Calcul de la chance selon le nombre de kills sur un même champion (linear : chance × kills ; compound : 1 − (1 − chance)^kills)",
+          "enum": [
+            "linear",
+            "compound"
+          ],
+          "title": "Formula",
+          "type": "string"
+        },
+        "max_chance": {
+          "default": 1.0,
+          "description": "Plafond de probabilité pour un champion",
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Max Chance",
+          "type": "number"
+        },
+        "in_capture_games": {
+          "default": true,
+          "description": "Drops possibles aussi en partie de capture",
+          "title": "In Capture Games",
+          "type": "boolean"
+        },
+        "max_per_game": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Nombre maximal de drops par partie (vide : illimité)",
+          "title": "Max Per Game"
+        }
+      },
+      "title": "Drops",
+      "type": "object"
+    },
+    "GameTypeConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "capture_every": {
+          "default": 3,
+          "description": "Une partie sur X est une capture",
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Capture Every",
+          "type": "integer"
+        },
+        "first_capture_at": {
+          "anyOf": [
+            {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Rang de la première partie de capture (par défaut : X). 1 = dès la 1re",
+          "title": "First Capture At"
+        },
+        "counter_scope": {
+          "default": "team",
+          "description": "Compteur propre à chaque joueur, ou partagé par toute l'équipe",
+          "enum": [
+            "player",
+            "team"
+          ],
+          "title": "Counter Scope",
+          "type": "string"
+        }
+      },
+      "title": "Parties de capture",
+      "type": "object"
+    },
+    "LossConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "keep_captures": {
+          "default": true,
+          "description": "Garder les captures (drops et roue) obtenues pendant une partie perdue. Si non, elles sont annulées",
+          "title": "Keep Captures",
+          "type": "boolean"
+        }
+      },
+      "title": "Défaite",
+      "type": "object"
+    },
+    "OffRosterConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "kill_random_champion": {
+          "default": false,
+          "description": "Si le joueur joue un champion hors roster ou mort, un champion vivant de son roster, tiré au hasard, meurt",
+          "title": "Kill Random Champion",
+          "type": "boolean"
+        }
+      },
+      "title": "Champion hors roster",
+      "type": "object"
+    },
+    "QueuesConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed": {
+          "description": "Files de jeu dont les parties comptent",
+          "items": {
+            "type": "integer"
+          },
+          "minItems": 1,
+          "title": "Allowed",
+          "type": "array"
+        }
+      },
+      "title": "Files comptées",
+      "type": "object"
+    },
+    "StarterConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "pool_size": {
+          "default": 3,
+          "description": "Nombre de champions proposés au début d'une run",
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Pool Size",
+          "type": "integer"
+        }
+      },
+      "title": "Starter",
+      "type": "object"
+    },
+    "UnownedConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "respect_list": {
+          "default": true,
+          "description": "Exclure des tirages les champions que le joueur déclare ne pas posséder",
+          "title": "Respect List",
+          "type": "boolean"
+        }
+      },
+      "title": "Champions non possédés",
+      "type": "object"
+    },
+    "WheelConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "weighting": {
+          "default": "kills",
+          "description": "Chances de chaque champion tué sur la roue",
+          "enum": [
+            "kills",
+            "uniform"
+          ],
+          "title": "Weighting",
+          "type": "string"
+        }
+      },
+      "title": "Roue de capture",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Règles d'une run Nuzlocke LoL",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "name": {
+      "default": "Nuzlocke classique",
+      "maxLength": 80,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "description": {
+      "default": "",
+      "maxLength": 2000,
+      "title": "Description",
+      "type": "string"
+    },
+    "drops": {
+      "$ref": "#/$defs/DropsConfig"
+    },
+    "game_type": {
+      "$ref": "#/$defs/GameTypeConfig"
+    },
+    "loss": {
+      "$ref": "#/$defs/LossConfig"
+    },
+    "off_roster": {
+      "$ref": "#/$defs/OffRosterConfig"
+    },
+    "queues": {
+      "$ref": "#/$defs/QueuesConfig"
+    },
+    "starter": {
+      "$ref": "#/$defs/StarterConfig"
+    },
+    "unowned": {
+      "$ref": "#/$defs/UnownedConfig"
+    },
+    "wheel": {
+      "$ref": "#/$defs/WheelConfig"
+    }
+  },
+  "title": "Ruleset",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

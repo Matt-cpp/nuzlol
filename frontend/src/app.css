@@ -1,0 +1,242 @@
+:root {
+	--bg: #0b0f17;
+	--bg-raised: #121927;
+	--bg-sunken: #080b11;
+	--line: #232d40;
+	--line-strong: #33415c;
+	--text: #e7ebf3;
+	--text-dim: #9aa6bc;
+	--text-faint: #6b7890;
+	--gold: #d6a84a;
+	--gold-strong: #f0c463;
+	--capture: #4fc3b0;
+	--capture-bg: rgb(79 195 176 / 0.12);
+	--win: #59c77a;
+	--loss: #e25d5d;
+	--warn: #e7a23c;
+	--radius: 12px;
+	--radius-small: 8px;
+	--shadow: 0 10px 30px rgb(0 0 0 / 0.35);
+	--font: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+	--font-title: 'Beaufort for LOL', 'Cinzel', Georgia, serif;
+	color-scheme: dark;
+}
+
+* {
+	box-sizing: border-box;
+}
+
+html,
+body {
+	margin: 0;
+	background: var(--bg);
+	color: var(--text);
+	font-family: var(--font);
+	font-size: 15px;
+	line-height: 1.5;
+	-webkit-font-smoothing: antialiased;
+}
+
+body {
+	background:
+		radial-gradient(1200px 500px at 50% -200px, rgb(214 168 74 / 0.08), transparent),
+		var(--bg);
+	min-height: 100vh;
+}
+
+a {
+	color: var(--gold-strong);
+	text-decoration: none;
+}
+
+a:hover {
+	text-decoration: underline;
+}
+
+h1,
+h2,
+h3 {
+	font-family: var(--font-title);
+	letter-spacing: 0.02em;
+	margin: 0 0 0.5em;
+	line-height: 1.2;
+}
+
+h1 {
+	font-size: 1.9rem;
+}
+
+h2 {
+	font-size: 1.25rem;
+	color: var(--gold-strong);
+}
+
+h3 {
+	font-size: 1.05rem;
+}
+
+button,
+input,
+select {
+	font: inherit;
+	color: inherit;
+}
+
+button {
+	cursor: pointer;
+}
+
+.btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.45em;
+	padding: 0.55em 1.1em;
+	border-radius: var(--radius-small);
+	border: 1px solid var(--line-strong);
+	background: var(--bg-raised);
+	font-weight: 600;
+	transition:
+		border-color 0.15s,
+		background 0.15s,
+		transform 0.1s;
+	text-decoration: none;
+	white-space: nowrap;
+}
+
+.btn:hover:not(:disabled) {
+	border-color: var(--gold);
+	text-decoration: none;
+}
+
+.btn:active:not(:disabled) {
+	transform: translateY(1px);
+}
+
+.btn:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+
+.btn.primary {
+	background: linear-gradient(180deg, var(--gold-strong), var(--gold));
+	border-color: var(--gold-strong);
+	color: #1a1306;
+}
+
+.btn.primary:hover:not(:disabled) {
+	filter: brightness(1.08);
+}
+
+.btn.ghost {
+	background: transparent;
+}
+
+.btn.danger:hover:not(:disabled) {
+	border-color: var(--loss);
+	color: var(--loss);
+}
+
+.btn.small {
+	padding: 0.3em 0.7em;
+	font-size: 0.85rem;
+}
+
+input[type='text'],
+input[type='search'],
+select {
+	padding: 0.55em 0.8em;
+	border-radius: var(--radius-small);
+	border: 1px solid var(--line-strong);
+	background: var(--bg-sunken);
+	min-width: 0;
+}
+
+input:focus-visible,
+select:focus-visible,
+button:focus-visible,
+a:focus-visible {
+	outline: 2px solid var(--gold-strong);
+	outline-offset: 2px;
+}
+
+.card {
+	background: var(--bg-raised);
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	padding: 1.1rem 1.2rem;
+}
+
+.muted {
+	color: var(--text-dim);
+}
+
+.faint {
+	color: var(--text-faint);
+	font-size: 0.85rem;
+}
+
+.badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35em;
+	padding: 0.1em 0.6em;
+	border-radius: 999px;
+	font-size: 0.78rem;
+	font-weight: 600;
+	border: 1px solid var(--line-strong);
+	color: var(--text-dim);
+	white-space: nowrap;
+}
+
+.badge.capture {
+	color: var(--capture);
+	border-color: rgb(79 195 176 / 0.5);
+	background: var(--capture-bg);
+}
+
+.badge.gold {
+	color: var(--gold-strong);
+	border-color: rgb(214 168 74 / 0.5);
+}
+
+.badge.win {
+	color: var(--win);
+	border-color: rgb(89 199 122 / 0.45);
+}
+
+.badge.loss {
+	color: var(--loss);
+	border-color: rgb(226 93 93 / 0.45);
+}
+
+.row {
+	display: flex;
+	align-items: center;
+	gap: 0.6rem;
+	flex-wrap: wrap;
+}
+
+.stack {
+	display: flex;
+	flex-direction: column;
+	gap: 1rem;
+}
+
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip: rect(0 0 0 0);
+	white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		transition-duration: 0.01ms !important;
+	}
+}
