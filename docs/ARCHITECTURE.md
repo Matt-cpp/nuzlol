@@ -50,14 +50,16 @@ api ─┬─ PostgreSQL (source de vérité : run_events + projections)
                                                                  └─ api
 ```
 
-- **Service `domain`** (étape 1b) : charge l'état, appelle `process`, puis, dans **une transaction** sous `pg_advisory_xact_lock(run_id)`, ajoute l'événement à `run_events`, met à jour les projections et publie les effets sur Redis.
-- **Correction manuelle** : l'owner modifie un événement passé. Le journal est rejoué, l'owner voit le diff des conséquences, puis valide. Tout est tracé (auteur, raison).
+- **Service `domain.runs.RunService`** : seul point d'écriture d'une run. Dans **une transaction** qui verrouille la ligne `runs` (`SELECT … FOR UPDATE`), il charge l'instantané `runs.state`, appelle `process`, ajoute l'événement à `run_events`, puis met à jour l'instantané et les projections (`run_effects`, `roster_entries`, `run_games`, `run_members.eliminated`, statut de la run). Les effets sont diffusés après le commit (`EffectPublisher`, branché sur Redis à l'étape 4). Un `RuleViolation` annule tout.
+- **Correction manuelle** : `preview_correction` montre les conséquences (rosters avant/après, statut, événements devenus invalides) sans rien écrire. `correct` ajoute une ligne à `run_event_corrections` (auteur, raison obligatoire ; `payload` nul annule l'événement), puis rejoue tout le journal et réécrit les projections. `run_events` n'est jamais modifié. Seuls les événements de partie sont corrigeables, en gardant le même match.
+- **Tirages** : les effets `draw_made` sont stockés dans `run_effects` ; pas de table dédiée.
+- **Évolution du ruleset** : une run garde son ruleset figé, mais une section ajoutée plus tard prend ses valeurs par défaut au chargement. Une nouvelle règle doit donc avoir des valeurs par défaut neutres (qui ne changent rien aux runs existantes).
 - **Worker** : planificateur adaptatif (sorted set Redis `next_poll_at`) et file d'ingestion dans Postgres (`ingest_jobs`, contrainte unique). Spectator sert à détecter le statut en direct et à figer le type. Match-v5 et sa timeline donnent le résultat et les kills (`CHAMPION_KILL`, `killerId` → participant → `championId`). Une réconciliation périodique via `match-v5 /ids` rattrape les parties manquées.
 - **Rate limiter** : token bucket dans Redis (Lua), par route (`euw1` / `europe`) et par méthode, synchronisé sur les headers `X-*-Rate-Limit(-Count)`. Les 429 sont gérés avec `Retry-After`. Priorités : interactif > ingestion > polling.
 - **Auth** : Discord OAuth2, sessions côté serveur (cookie HttpOnly, SameSite=Lax), vérification de l'Origin sur les requêtes qui modifient des données. Liaison Riot : icône de base à mettre dans les 15 minutes, vérifiée via summoner-v4. Un PUUID n'appartient qu'à un seul utilisateur, avec transfert si quelqu'un d'autre prouve qu'il possède le compte.
 - **Autorisation** : `require_member` / `require_owner` sur chaque route `/runs/{id}` et sur le flux SSE. Un non-membre reçoit 404. Un méta-test vérifie que chaque route est protégée.
 
-## 4. Schéma de données (étape 1b)
+## 4. Schéma de données (`backend/src/nuzlol/db/models.py`, migration `0001`)
 
 | Table | Colonnes clés |
 |---|---|
@@ -70,7 +72,8 @@ api ─┬─ PostgreSQL (source de vérité : run_events + projections)
 | `runs` | id, name, kind, status, ruleset_snapshot jsonb, ruleset_source_id, seed, seed_commitment, previous_run_id, dates |
 | `run_members` | run_id, user_id, role (owner/member), joined_at |
 | `run_invites` | code_hash, run_id, expires_at, max_uses, uses |
-| `run_events` | id, run_id, seq (unique par run), type, payload jsonb, actor, reason, created_at, superseded_by |
+| `run_events` | id, run_id, seq (unique par run), type, payload jsonb, actor_user_id, reason, occurred_at, recorded_at |
+| `run_event_corrections` | id, run_id, target_seq, payload jsonb (nul = annulé), actor_user_id, reason |
 | `run_effects` | run_id, event_seq, idx, type, payload jsonb (journal des effets : historique, temps réel) |
 | `roster_entries` | projection : run_id, member_id, champion_key, status, source, acquired/died match, dates |
 | `run_games` | projection : run_id, member_id, match_id, champion, game_type, ordinal, status, win, kills jsonb ; unique(run_id, member_id, match_id) |
@@ -84,7 +87,7 @@ api ─┬─ PostgreSQL (source de vérité : run_events + projections)
 |---|---|---|
 | 0 | Squelette, CI, compose de dev | fait |
 | 1a | Moteur de règles, ruleset par défaut et schéma, RNG vérifiable, tests | fait |
-| 1b | Modèles SQLAlchemy, migration Alembic, service `domain` (transaction, verrou, projections, rejeu) | à faire (nécessite Docker) |
+| 1b | Modèles SQLAlchemy, migration Alembic, service `domain` (transaction, verrou, projections, rejeu, corrections) | fait |
 | 2 | Auth Discord, client Riot et rate limiter, liaison de compte, runs solo, invitations, tests d'autorisation, front minimal | |
 | 3 | Worker : spectator, ingestion match/timeline, réconciliation, Data Dragon, corrections manuelles | |
 | 4 | Tableau de bord, SSE, roue animée, historique | |
