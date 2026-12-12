@@ -126,14 +126,27 @@ class RiotClient:
         *,
         start_time: int | None = None,
         count: int = 20,
+        queue: int | None = None,
         priority: Priority = Priority.BACKGROUND,
     ) -> list[str]:
         params: dict[str, str | int] = {"count": count}
         if start_time is not None:
             params["startTime"] = start_time
+        if queue is not None:
+            params["queue"] = queue
         path = f"/lol/match/v5/matches/by-puuid/{quote(puuid, safe='')}/ids"
         data = await self._get("region", "match-v5.ids", path, params=params, priority=priority)
         return [str(m) for m in cast(list[object], data)] if isinstance(data, list) else []
+
+    async def challenger_puuids(self, priority: Priority = Priority.BACKGROUND) -> list[str]:
+        """PUUID des joueurs Challenger (Solo/Duo) : source de parties récentes pour les tests."""
+        path = "/lol/league/v4/challengerleagues/by-queue/RANKED_SOLO_5x5"
+        data = await self._get("platform", "league-v4.challenger", path, priority=priority)
+        entries = (
+            cast(list[dict[str, Any]], data.get("entries", [])) if isinstance(data, dict) else []
+        )
+        ranked = sorted(entries, key=lambda e: -int(e.get("leaguePoints", 0)))
+        return [str(e["puuid"]) for e in ranked if e.get("puuid")]
 
     async def match(self, match_id: str, priority: Priority = Priority.INGEST) -> Any | None:
         path = f"/lol/match/v5/matches/{quote(match_id, safe='')}"

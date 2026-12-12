@@ -59,7 +59,7 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 "tests/**" = ["PT018"]
 
 [tool.pyright]
-include = ["src", "tests", "migrations"]
+include = ["src", "tests", "migrations", "scripts"]
 venvPath = "."
 venv = ".venv"
 pythonVersion = "3.12"

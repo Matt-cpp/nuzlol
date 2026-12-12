@@ -59,6 +59,18 @@ api ─┬─ PostgreSQL (source de vérité : run_events + projections)
 - **Auth** : Discord OAuth2, sessions côté serveur (cookie HttpOnly, SameSite=Lax), vérification de l'Origin sur les requêtes qui modifient des données. Liaison Riot : icône de base à mettre dans les 15 minutes, vérifiée via summoner-v4. Un PUUID n'appartient qu'à un seul utilisateur, avec transfert si quelqu'un d'autre prouve qu'il possède le compte.
 - **Autorisation** : `require_member` / `require_owner` sur chaque route `/runs/{id}` et sur le flux SSE. Un non-membre reçoit 404. Un méta-test vérifie que chaque route est protégée.
 
+### Worker (`backend/src/nuzlol/worker`, lancé par `python -m nuzlol.worker`)
+
+- **Comptes suivis** : comptes Riot vérifiés des joueurs dont la run active est en cours et qui ne sont pas éliminés (liste rafraîchie chaque minute).
+- **Polling spectator adaptatif** : 60 s en partie, 45 s dans les 15 min qui suivent une partie, 180 s sinon.
+- **Détection** : `live_games` garde la run ciblée, figée à la détection. Le moteur reçoit `game_detected`, qui fige le type de partie et lève l'alerte « hors roster ».
+- **Fin de partie** : un job `ingest_jobs` est créé (unique par PUUID + match). L'ingestion récupère le match et la timeline, mis en cache dans `riot_cache` sans les `participantFrames`. Elle en déduit le résultat et les kills (`CHAMPION_KILL` → `killerId` → `victimId` → champion), puis soumet `game_finished`.
+- **Rattrapage** toutes les 10 min (`match-v5 /ids` depuis le début de la run) : les parties manquées sont traitées dans l'ordre chronologique. Les parties antérieures au lancement de la run sont ignorées.
+- **Match pas encore publié** : nouvelles tentatives espacées de 1 à 15 min. Après environ 2 h 30, le job échoue et la partie est annulée (`game_cancelled`).
+- **Clé refusée** (401/403) : le worker se met en pause 5 min, le job reste en attente et rien n'est perdu. Les jobs interrompus par un arrêt brutal repartent au démarrage.
+- **Data Dragon** : vérifié toutes les 6 h, la table `champions` (noms en français) n'est mise à jour qu'à un nouveau patch.
+- **Fixtures** : vraies parties EUW anonymisées (`scripts/fetch_fixtures.py`). Les tests recoupent les kills reconstitués depuis la timeline avec les statistiques officielles des 10 joueurs.
+
 ### API (`backend/src/nuzlol/api`)
 
 Documentation interactive : `/api/docs`. Erreurs toujours au format `{"error": {"code", "message"}}`.
@@ -108,7 +120,7 @@ Sécurité : les requêtes qui modifient des données doivent porter `Origin` = 
 | 1a | Moteur de règles, ruleset par défaut et schéma, RNG vérifiable, tests | fait |
 | 1b | Modèles SQLAlchemy, migration Alembic, service `domain` (transaction, verrou, projections, rejeu, corrections) | fait |
 | 2 | Auth Discord, client Riot et rate limiter, liaison de compte, API des runs, invitations, saisie manuelle et corrections, tests d'autorisation | fait (backend ; le front arrive avec l'étape 4) |
-| 3 | Worker : spectator, ingestion match/timeline, réconciliation, Data Dragon, corrections manuelles | |
+| 3 | Worker : spectator, ingestion match/timeline, rattrapage, Data Dragon (corrections manuelles : faites à l'étape 2) | fait |
 | 4 | Tableau de bord, SSE, roue animée, historique | |
 | 5 | Runs d'équipe (UI), éditeur de ruleset, stats et records | |
 | 6 | Images Docker de prod, Caddy / Cloudflare Tunnel, sauvegardes, documentation | |

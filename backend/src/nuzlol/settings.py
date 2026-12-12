@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from functools import cache
 from pathlib import Path
+from typing import Annotated
 from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -28,11 +29,19 @@ class Settings(BaseSettings):
 
     discord_client_id: str = ""
     discord_client_secret: SecretStr = SecretStr("")
-    allowed_discord_ids: list[str] = Field(default_factory=list[str])
+    # Dans l'environnement : liste séparée par des virgules (vide = inscriptions ouvertes).
+    allowed_discord_ids: Annotated[list[str], NoDecode] = Field(default_factory=list[str])
 
     public_url: str = "http://localhost:5173"
     # Connexion sans Discord (POST /api/auth/dev-login). Uniquement en développement local.
     dev_login: bool = False
+
+    @field_validator("allowed_discord_ids", mode="before")
+    @classmethod
+    def _split_ids(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [part.strip() for part in value.split(",") if part.strip()]
+        return value
 
     @property
     def public_origin(self) -> str:

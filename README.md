@@ -49,6 +49,20 @@ cd backend
 uvicorn nuzlol.api.app:app --reload
 ```
 
+Lancer le worker (détection et ingestion des parties, nécessite `RIOT_API_KEY`) :
+
+```sh
+cd backend
+python -m nuzlol.worker
+```
+
+Régénérer les fixtures de test à partir de vraies parties (anonymisées automatiquement) :
+
+```sh
+python scripts/fetch_fixtures.py                   # joueurs Challenger EUW
+python scripts/fetch_fixtures.py --riot-id "Nom#TAG"
+```
+
 Sans application Discord, mettre `DEV_LOGIN=true` dans `.env` pour se connecter avec
 `POST /api/auth/dev-login`. Pour Discord : créer une application sur
 https://discord.com/developers, ajouter l'URL de redirection
@@ -64,12 +78,15 @@ backend/src/nuzlol/db/       modèles SQLAlchemy
 backend/src/nuzlol/domain/   services applicatifs (runs, comptes Riot, invitations)
 backend/src/nuzlol/api/      API FastAPI (routes, contrôle d'accès, CSRF)
 backend/src/nuzlol/auth/     Discord OAuth2 et sessions
-backend/src/nuzlol/riot/     client Riot et rate limiter Redis
+backend/src/nuzlol/riot/     client Riot, rate limiter Redis, lecture des matchs, Data Dragon
+backend/src/nuzlol/worker/   worker de fond (polling, ingestion, rattrapage)
+backend/scripts/             outils (récupération des fixtures)
 backend/migrations/          migrations Alembic
 backend/tests/engine/        tests du moteur (unitaires et propriétés)
 backend/tests/domain/        tests d'intégration PostgreSQL
 backend/tests/api/           tests de l'API (dont autorisation), Riot et Discord simulés
-backend/tests/riot/          client Riot (simulé) et rate limiter (Redis réel)
+backend/tests/riot/          client Riot, rate limiter (Redis réel), lecture de vraies parties
+backend/tests/worker/        cycle complet du worker sur les fixtures
 rulesets/                    ruleset par défaut et son JSON Schema
 deploy/                      fichiers Docker Compose
 docs/                        architecture et décisions
