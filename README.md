@@ -4,6 +4,16 @@ Tracker de runs **Nuzlocke pour League of Legends** : on applique les règles du
 Pokémon à LoL, en solo ou en équipe, avec les données de l'API Riot.
 
 - Règles du jeu, architecture et feuille de route : [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- **Mise en production** (Docker Compose, Cloudflare Tunnel, sauvegardes) : [docs/DEPLOIEMENT.md](docs/DEPLOIEMENT.md)
+
+## Démarrage rapide (production)
+
+```sh
+cp .env.example .env      # POSTGRES_PASSWORD, PUBLIC_URL, RIOT_API_KEY, Discord…
+docker compose up -d --build
+```
+
+Le site écoute sur http://127.0.0.1:8080 ; branche-y Cloudflare Tunnel ou ton reverse proxy.
 - Ruleset par défaut : [rulesets/default.yaml](rulesets/default.yaml)
 
 ## Développement
@@ -100,6 +110,7 @@ backend/tests/riot/          client Riot, rate limiter (Redis réel), lecture de
 backend/tests/worker/        cycle complet du worker sur les fixtures
 frontend/                    interface SvelteKit (SPA) : tableau de bord, roue, profil
 rulesets/                    ruleset par défaut et son JSON Schema
-deploy/                      fichiers Docker Compose
+compose.yaml                 déploiement de production (api, worker, web, db, redis, backup, tunnel)
+deploy/                      Dockerfiles, Caddyfile, script de sauvegarde, compose de dev
 docs/                        architecture et décisions
 ```

@@ -64,3 +64,17 @@ jobs:
       - run: pnpm check
       - run: pnpm test
       - run: pnpm build
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configuration Compose valide
+        run: POSTGRES_PASSWORD=ci docker compose config --quiet
+        env:
+          NUZLOL_ENV_FILE: .env.example
+      - name: Construction des images
+        run: docker compose build
+        env:
+          POSTGRES_PASSWORD: ci
+          NUZLOL_ENV_FILE: .env.example

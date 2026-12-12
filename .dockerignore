@@ -1,0 +1,17 @@
+# Contexte de build Docker = racine du dépôt (voir deploy/*.Dockerfile)
+.git
+.github
+**/.venv
+**/node_modules
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/.hypothesis
+frontend/build
+frontend/.svelte-kit
+backend/tests
+backend/scripts
+.env
+.env.*
+!.env.example
+deploy/backups

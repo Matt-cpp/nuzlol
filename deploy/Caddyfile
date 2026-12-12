@@ -1,0 +1,36 @@
+# Caddy : point d'entrée HTTP unique. Le front et l'API partagent la même origine, ce qui
+# permet au cookie de session (SameSite=Lax) et au contrôle d'Origin de fonctionner.
+# HTTPS est assuré en amont (Cloudflare Tunnel ou autre reverse proxy).
+{
+	admin off
+	auto_https off
+}
+
+:80 {
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	# API et flux temps réel (SSE) : pas de mise en mémoire tampon.
+	handle /api/* {
+		reverse_proxy api:8000 {
+			flush_interval -1
+		}
+	}
+
+	handle {
+		root * /srv
+		# Fichiers versionnés par Vite : cache long. Le reste (index.html) : jamais en cache.
+		@immutable path /_app/immutable/*
+		header @immutable Cache-Control "public, max-age=31536000, immutable"
+		header ?Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}

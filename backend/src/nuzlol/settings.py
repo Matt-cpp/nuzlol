@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     # Dans l'environnement : liste séparée par des virgules (vide = inscriptions ouvertes).
     allowed_discord_ids: Annotated[list[str], NoDecode] = Field(default_factory=list[str])
 
+    # Ruleset par défaut du serveur (YAML). Défaut : rulesets/default.yaml du dépôt.
+    default_ruleset_file: Path = REPO_ROOT / "rulesets" / "default.yaml"
+
     public_url: str = "http://localhost:5173"
     # Connexion sans Discord (POST /api/auth/dev-login). Uniquement en développement local.
     dev_login: bool = False

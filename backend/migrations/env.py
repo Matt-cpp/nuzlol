@@ -6,6 +6,7 @@ Les tests passent une connexion existante via `config.attributes["connection"]`.
 from __future__ import annotations
 
 import asyncio
+from logging.config import fileConfig
 
 from alembic import context
 from sqlalchemy.engine import Connection
@@ -15,6 +16,8 @@ from nuzlol.db.session import make_engine
 from nuzlol.settings import get_settings
 
 config = context.config
+if config.config_file_name is not None and "connection" not in config.attributes:
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 target_metadata = models.Base.metadata  # importer models enregistre les tables
 
 

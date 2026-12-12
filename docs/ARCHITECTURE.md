@@ -137,4 +137,4 @@ Sécurité : les requêtes qui modifient des données doivent porter `Origin` = 
 | 3 | Worker : spectator, ingestion match/timeline, rattrapage, Data Dragon (corrections manuelles : faites à l'étape 2) | fait |
 | 4 | Tableau de bord, SSE, roue animée, historique, profil (liaison Riot, champions non possédés), invitations | fait |
 | 5 | Éditeur de rulesets (formulaire généré depuis le JSON Schema), stats par champion, records, page de corrections et saisie manuelle, relance d'une run terminée | fait |
-| 6 | Images Docker de prod, Caddy / Cloudflare Tunnel, sauvegardes, documentation | |
+| 6 | Images Docker de prod, Caddy, Cloudflare Tunnel, sauvegardes, documentation ([DEPLOIEMENT.md](DEPLOIEMENT.md)) | fait |

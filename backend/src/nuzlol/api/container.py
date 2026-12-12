@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import httpx
 from redis.asyncio import Redis
@@ -16,15 +17,13 @@ from nuzlol.engine import Ruleset
 from nuzlol.realtime import RedisPublisher
 from nuzlol.riot.client import RiotClient
 from nuzlol.riot.ratelimit import RedisRateLimiter
-from nuzlol.settings import REPO_ROOT, Settings
-
-DEFAULT_RULESET_FILE = REPO_ROOT / "rulesets" / "default.yaml"
+from nuzlol.settings import Settings, get_settings
 
 
-def load_default_ruleset() -> Ruleset:
-    if DEFAULT_RULESET_FILE.is_file():
-        return Ruleset.from_file(DEFAULT_RULESET_FILE)
-    return Ruleset.default()
+def load_default_ruleset(path: Path | None = None) -> Ruleset:
+    """Ruleset par défaut du serveur ; à défaut de fichier, les valeurs par défaut du code."""
+    file = path or get_settings().default_ruleset_file
+    return Ruleset.from_file(file) if file.is_file() else Ruleset.default()
 
 
 @dataclass
@@ -67,5 +66,6 @@ async def build_container(settings: Settings) -> Container:
         riot=riot,
         discord=discord,
         redis=redis,
+        default_ruleset=load_default_ruleset(settings.default_ruleset_file),
         closers=[engine.dispose, redis.aclose, http.aclose],
     )

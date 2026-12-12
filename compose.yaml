@@ -1,0 +1,129 @@
+# Déploiement de production : `docker compose up -d --build` (depuis la racine du dépôt).
+# Configuration dans .env (voir .env.example et docs/DEPLOIEMENT.md).
+#
+#   web (Caddy : front + /api) ──► api (FastAPI) ──► db (PostgreSQL), redis
+#                                  worker (spectator, match-v5, Data Dragon) ──┘
+#   migrate : applique les migrations avant le démarrage de l'api et du worker
+#   backup  : pg_dump quotidien dans ./backups
+#   cloudflared (profil « tunnel ») : expose « web » via Cloudflare Tunnel
+
+name: nuzlol
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-backend: &backend
+  build:
+    context: .
+    dockerfile: deploy/api.Dockerfile
+  image: nuzlol-api:latest
+  env_file: ${NUZLOL_ENV_FILE:-.env}
+  environment:
+    DATABASE_URL: postgresql+asyncpg://nuzlol:${POSTGRES_PASSWORD:?définir POSTGRES_PASSWORD dans .env}@db:5432/nuzlol
+    REDIS_URL: redis://redis:6379/0
+    # La connexion de dev n'est jamais active en production, quoi que contienne .env.
+    DEV_LOGIN: ${DOCKER_DEV_LOGIN:-false}
+  restart: unless-stopped
+  logging: *logging
+  depends_on: &backend-deps
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    migrate:
+      condition: service_completed_successfully
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: nuzlol
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?définir POSTGRES_PASSWORD dans .env}
+      POSTGRES_DB: nuzlol
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nuzlol -d nuzlol"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+    logging: *logging
+
+  redis:
+    # Rate limiter, cache et pub/sub temps réel : rien à persister.
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+    logging: *logging
+
+  migrate:
+    <<: *backend
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    healthcheck:
+      disable: true
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+
+  worker:
+    <<: *backend
+    command: ["python", "-m", "nuzlol.worker"]
+    healthcheck:
+      disable: true
+
+  web:
+    build:
+      context: .
+      dockerfile: deploy/web.Dockerfile
+    image: nuzlol-web:latest
+    ports:
+      # Par défaut, accessible seulement depuis la machine (le tunnel ou le proxy s'y branche).
+      - "${WEB_BIND:-127.0.0.1:8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logging
+
+  backup:
+    image: postgres:16-alpine
+    entrypoint: ["sh", "/backup.sh"]
+    environment:
+      PGHOST: db
+      PGUSER: nuzlol
+      PGPASSWORD: ${POSTGRES_PASSWORD:?définir POSTGRES_PASSWORD dans .env}
+      PGDATABASE: nuzlol
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./deploy/backup.sh:/backup.sh:ro
+      - ./backups:/backups
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    logging: *logging
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on:
+      - web
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  db-data:

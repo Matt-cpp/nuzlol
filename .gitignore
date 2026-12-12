@@ -25,3 +25,6 @@ dist/
 Thumbs.db
 .idea/
 .vscode/
+
+# Sauvegardes PostgreSQL (compose.yaml)
+backups/
