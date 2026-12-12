@@ -6,6 +6,7 @@ import uuid
 from datetime import timedelta
 
 from fastapi import APIRouter, Query
+from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 from sqlalchemy import select
 
@@ -41,6 +42,7 @@ from nuzlol.db.models import (
 from nuzlol.domain.invites import create_invite
 from nuzlol.engine import Ruleset
 from nuzlol.engine.events import GameFinished, StarterChosen
+from nuzlol.realtime import run_event_stream
 
 router = APIRouter(prefix="/api/runs", tags=["runs"])
 
@@ -98,6 +100,24 @@ async def choose_starter(
     await container.runs.submit(membership.run.id, event, actor_id=user_id)
     await session.refresh(membership.run)
     return await run_view(session, membership.run, user_id)
+
+
+@router.get("/{run_id}/live", response_class=StreamingResponse)
+async def live(membership: MemberDep, container: ContainerDep) -> StreamingResponse:
+    """Flux temps réel (SSE) de la run, réservé à ses membres."""
+    if container.redis is None:
+        raise ApiError(503, "realtime_unavailable", "Temps réel indisponible")
+    run_id, user_id = membership.run.id, membership.user.id
+
+    async def still_allowed() -> bool:
+        async with container.sessions() as session:
+            return await session.get(RunMember, (run_id, user_id)) is not None
+
+    return StreamingResponse(
+        run_event_stream(container.redis, run_id, still_allowed),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.get("/{run_id}/games")

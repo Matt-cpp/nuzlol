@@ -16,7 +16,7 @@ from nuzlol.api.schemas import (
     RunView,
     SkippedEventView,
 )
-from nuzlol.db.models import Run, RunMember, User
+from nuzlol.db.models import LiveGame, RiotAccount, Run, RunMember, User
 from nuzlol.domain.runs import CorrectionPreview
 from nuzlol.engine import Ruleset, RunState, next_game
 from nuzlol.engine.state import RunStatus
@@ -56,6 +56,13 @@ async def run_view(session: AsyncSession, run: Run, viewer: uuid.UUID) -> RunVie
         .where(RunMember.run_id == run.id)
         .order_by(RunMember.joined_at)
     )
+    playing = set(
+        await session.scalars(
+            select(RiotAccount.user_id)
+            .join(LiveGame, LiveGame.riot_account_id == RiotAccount.id)
+            .where(LiveGame.run_id == run.id, LiveGame.ended_at.is_(None))
+        )
+    )
     members: list[MemberView] = []
     my_role = None
     for member, user in rows:
@@ -76,6 +83,7 @@ async def run_view(session: AsyncSession, run: Run, viewer: uuid.UUID) -> RunVie
                 avatar_url=user.avatar_url,
                 role=member.role,
                 eliminated=member.eliminated,
+                in_game=user.id in playing,
                 alive=engine_member.alive if engine_member else [],
                 dead=engine_member.dead if engine_member else [],
                 starter_offer=engine_member.starter_offer if engine_member else None,

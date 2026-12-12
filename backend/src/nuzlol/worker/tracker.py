@@ -20,7 +20,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, cast
+from typing import Any, Protocol, cast
 
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -55,6 +55,10 @@ def retry_delay(attempts: int) -> timedelta:
     return timedelta(seconds=min(60 * 2 ** max(attempts - 1, 0), 900))
 
 
+class PresencePublisher(Protocol):
+    async def presence(self, run_id: uuid.UUID) -> None: ...
+
+
 @dataclass(frozen=True)
 class TrackedAccount:
     account_id: uuid.UUID
@@ -72,7 +76,9 @@ class Tracker:
         runs: RunService,
         clock: Callable[[], datetime] = utcnow,
         first_delay: timedelta = FIRST_INGEST_DELAY,
+        publisher: PresencePublisher | None = None,
     ) -> None:
+        self._publisher = publisher
         self._sessions = sessions
         self._riot = riot
         self._runs = runs
@@ -104,6 +110,7 @@ class Tracker:
         now = self._clock()
         current = game.match_id if game else None
         detected: GameDetected | None = None
+        presence_changed: set[uuid.UUID] = set()
         async with self._sessions.begin() as session:
             open_games = await session.scalars(
                 select(LiveGame).where(
@@ -113,11 +120,15 @@ class Tracker:
             for live in open_games.all():
                 if live.match_id != current:
                     live.ended_at = now
+                    if live.run_id is not None:
+                        presence_changed.add(live.run_id)
                     await self._enqueue(session, account.puuid, live.match_id, live.run_id)
             if game is not None and current is not None:
                 champion = game.champion_of(account.puuid)
                 existing = await session.get(LiveGame, (account.account_id, current))
                 if existing is not None:
+                    if existing.ended_at is not None and existing.run_id is not None:
+                        presence_changed.add(existing.run_id)
                     existing.ended_at = None  # spectator a « clignoté » : même partie
                 elif champion is not None:
                     session.add(
@@ -130,6 +141,7 @@ class Tracker:
                             detected_at=now,
                         )
                     )
+                    presence_changed.add(account.run_id)
                     detected = GameDetected(
                         member_id=str(account.user_id),
                         match_id=current,
@@ -141,6 +153,9 @@ class Tracker:
                 await self._runs.submit(account.run_id, detected, occurred_at=now)
             except RuleViolation as exc:
                 log.info("Détection ignorée (%s) : %s", detected.match_id, exc.message)
+        if self._publisher is not None:
+            for run_id in presence_changed:
+                await self._publisher.presence(run_id)
         return game is not None
 
     async def reconcile(self, account: TrackedAccount) -> int:

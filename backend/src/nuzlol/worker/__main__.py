@@ -10,6 +10,7 @@ from redis.asyncio import Redis
 
 from nuzlol.db.session import make_engine, make_sessionmaker
 from nuzlol.domain.runs import RunService
+from nuzlol.realtime import RedisPublisher
 from nuzlol.riot.client import RiotClient
 from nuzlol.riot.ratelimit import RedisRateLimiter
 from nuzlol.settings import get_settings
@@ -30,7 +31,8 @@ async def main() -> None:
             region=settings.riot_region,
             limiter=RedisRateLimiter(redis),
         )
-        tracker = Tracker(sessions, riot, RunService(sessions))
+        publisher = RedisPublisher(redis)
+        tracker = Tracker(sessions, riot, RunService(sessions, publisher), publisher=publisher)
         try:
             await Worker(tracker, http, sessions).run()
         finally:

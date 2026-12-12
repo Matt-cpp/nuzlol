@@ -13,6 +13,7 @@ from nuzlol.auth.discord import DiscordClient
 from nuzlol.db.session import make_engine, make_sessionmaker
 from nuzlol.domain.runs import RunService
 from nuzlol.engine import Ruleset
+from nuzlol.realtime import RedisPublisher
 from nuzlol.riot.client import RiotClient
 from nuzlol.riot.ratelimit import RedisRateLimiter
 from nuzlol.settings import REPO_ROOT, Settings
@@ -33,6 +34,7 @@ class Container:
     runs: RunService
     riot: RiotClient
     discord: DiscordClient
+    redis: Redis | None = None
     default_ruleset: Ruleset = field(default_factory=load_default_ruleset)
     closers: list[Callable[[], Awaitable[object]]] = field(
         default_factory=list[Callable[[], Awaitable[object]]]
@@ -61,8 +63,9 @@ async def build_container(settings: Settings) -> Container:
     return Container(
         settings=settings,
         sessions=sessions,
-        runs=RunService(sessions),
+        runs=RunService(sessions, RedisPublisher(redis)),
         riot=riot,
         discord=discord,
+        redis=redis,
         closers=[engine.dispose, redis.aclose, http.aclose],
     )

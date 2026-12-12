@@ -105,6 +105,7 @@ class MemberView(BaseModel):
     avatar_url: str | None
     role: MemberRole
     eliminated: bool
+    in_game: bool = Field(description="Partie en cours détectée par spectator pour cette run")
     alive: list[int]
     dead: list[int]
     starter_offer: list[int] | None
@@ -236,6 +237,11 @@ class CorrectionPreviewView(BaseModel):
     has_changes: bool
     members: list[MemberDiffView]
     skipped: list[SkippedEventView]
+
+
+class AuthConfig(BaseModel):
+    discord: bool
+    dev_login: bool
 
 
 class ChampionView(Out):

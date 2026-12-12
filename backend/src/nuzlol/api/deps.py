@@ -37,7 +37,9 @@ async def db_session(container: ContainerDep) -> AsyncIterator[AsyncSession]:
         yield session
 
 
-DbSession = Annotated[AsyncSession, Depends(db_session)]
+# Portée « function » : la session est rendue dès la fin de la route, avant l'envoi de la
+# réponse (un flux SSE de plusieurs heures ne garde donc pas de connexion PostgreSQL).
+DbSession = Annotated[AsyncSession, Depends(db_session, scope="function")]
 
 
 async def optional_user(request: Request, session: DbSession) -> User | None:

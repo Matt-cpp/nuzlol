@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import AsyncIterator
 from datetime import timedelta
 from typing import Any
@@ -345,6 +346,32 @@ async def test_reconciled_games_are_processed_oldest_first(
         order.append(job.match_id)
         await tracker.process_due(limit=1)
     assert order == ["EUW1_10", "EUW1_20", "EUW1_30"]
+
+
+class RecordingPresence:
+    def __init__(self) -> None:
+        self.runs: list[uuid.UUID] = []
+
+    async def presence(self, run_id: uuid.UUID) -> None:
+        self.runs.append(run_id)
+
+
+async def test_presence_is_published_when_a_game_starts_and_ends(
+    sessions: Sessions,
+    service: RunService,
+    make_user: MakeUser,
+    tracker: Tracker,
+    riot_mock: respx.Router,
+) -> None:
+    account = await setup_player(sessions, service, make_user, "ranked_win")
+    presence = RecordingPresence()
+    tracker._publisher = presence  # pyright: ignore[reportPrivateUsage]
+    mock_live(riot_mock, "ranked_win")
+    await tracker.poll(account)
+    await tracker.poll(account)  # toujours la même partie : pas de nouvelle notification
+    mock_offline(riot_mock, "ranked_win")
+    await tracker.poll(account)
+    assert presence.runs == [account.run_id, account.run_id]
 
 
 async def test_recover_interrupted_jobs(sessions: Sessions, tracker: Tracker) -> None:

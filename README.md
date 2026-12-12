@@ -63,6 +63,17 @@ python scripts/fetch_fixtures.py                   # joueurs Challenger EUW
 python scripts/fetch_fixtures.py --riot-id "Nom#TAG"
 ```
 
+Lancer le front (http://localhost:5173, l'API doit tourner sur le port 8000) :
+
+```sh
+cd frontend
+pnpm install
+pnpm dev          # pnpm check / pnpm test / pnpm build
+```
+
+En développement, mettre `PUBLIC_URL=http://localhost:5173` dans `.env` : le front et l'API
+partagent alors la même origine grâce au proxy de Vite.
+
 Sans application Discord, mettre `DEV_LOGIN=true` dans `.env` pour se connecter avec
 `POST /api/auth/dev-login`. Pour Discord : créer une application sur
 https://discord.com/developers, ajouter l'URL de redirection
@@ -87,6 +98,7 @@ backend/tests/domain/        tests d'intégration PostgreSQL
 backend/tests/api/           tests de l'API (dont autorisation), Riot et Discord simulés
 backend/tests/riot/          client Riot, rate limiter (Redis réel), lecture de vraies parties
 backend/tests/worker/        cycle complet du worker sur les fixtures
+frontend/                    interface SvelteKit (SPA) : tableau de bord, roue, profil
 rulesets/                    ruleset par défaut et son JSON Schema
 deploy/                      fichiers Docker Compose
 docs/                        architecture et décisions

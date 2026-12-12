@@ -71,6 +71,17 @@ api ─┬─ PostgreSQL (source de vérité : run_events + projections)
 - **Data Dragon** : vérifié toutes les 6 h, la table `champions` (noms en français) n'est mise à jour qu'à un nouveau patch.
 - **Fixtures** : vraies parties EUW anonymisées (`scripts/fetch_fixtures.py`). Les tests recoupent les kills reconstitués depuis la timeline avec les statistiques officielles des 10 joueurs.
 
+### Temps réel (`backend/src/nuzlol/realtime.py`)
+
+- L'API (`RunService`) et le worker publient après chaque commit sur le canal Redis `run:<id>` : `effects` (avec le `seq` et les effets), `rebuilt` (après une correction) et `presence` (début ou fin de partie).
+- `GET /api/runs/{id}/live` est un flux SSE réservé aux membres. Un battement de cœur part toutes les 20 s (compatible Cloudflare), et les droits sont revérifiés à chaque battement. La session PostgreSQL de la requête est rendue avant le streaming (`Depends(scope="function")`).
+- Le client recharge ce qui a changé (vue de la run, effets depuis le dernier `seq`) : un message perdu ne désynchronise rien, et une reconnexion recharge tout.
+- **Roue** : le résultat vient de l'effet `wheel_spun` (candidats, poids, résultat). L'animation ne fait que l'afficher. Le rafraîchissement de la page est différé jusqu'à la fin de l'animation, pour ne pas révéler le résultat.
+
+### Front (`frontend/`, SvelteKit 3 en SPA, Svelte 5)
+
+Pages : accueil et connexion (avec choix de la run active à l'arrivée s'il y en a plusieurs), mes runs, tableau de bord d'une run, invitation, profil. Le front est servi en fichiers statiques sur la même origine que l'API (proxy Vite en développement, reverse proxy en production).
+
 ### API (`backend/src/nuzlol/api`)
 
 Documentation interactive : `/api/docs`. Erreurs toujours au format `{"error": {"code", "message"}}`.
@@ -83,7 +94,7 @@ Documentation interactive : `/api/docs`. Erreurs toujours au format `{"error": {
 | `GET /api/me`, `PUT /api/me/unowned`, `PUT /api/me/active-run` | connecté | profil, champions non possédés, run active |
 | `POST /api/riot-accounts/verifications`, `…/{id}/check`, `DELETE /api/riot-accounts/{id}` | connecté | liaison Riot par icône |
 | `GET/POST /api/runs` | connecté | mes runs, création (ruleset par défaut ou personnalisé, validé puis figé) |
-| `GET /api/runs/{id}`, `/games`, `/feed`, `/events`, `POST …/starter` | membre | vue de la run, historique, effets, journal, choix du starter |
+| `GET /api/runs/{id}`, `/games`, `/feed`, `/events`, `/live` (SSE), `POST …/starter` | membre | vue de la run, historique, effets, journal, choix du starter |
 | `POST …/start`, `…/invites`, `…/manual-games`, `…/corrections(/preview)` | owner | lancement, invitations, saisie manuelle, corrections |
 | `GET /api/invites/{code}`, `POST …/join` | connecté | aperçu et adhésion |
 | `GET /api/health`, `/champions`, `/rulesets/default`, `/rulesets/schema` | public | divers |
@@ -121,6 +132,6 @@ Sécurité : les requêtes qui modifient des données doivent porter `Origin` = 
 | 1b | Modèles SQLAlchemy, migration Alembic, service `domain` (transaction, verrou, projections, rejeu, corrections) | fait |
 | 2 | Auth Discord, client Riot et rate limiter, liaison de compte, API des runs, invitations, saisie manuelle et corrections, tests d'autorisation | fait (backend ; le front arrive avec l'étape 4) |
 | 3 | Worker : spectator, ingestion match/timeline, rattrapage, Data Dragon (corrections manuelles : faites à l'étape 2) | fait |
-| 4 | Tableau de bord, SSE, roue animée, historique | |
+| 4 | Tableau de bord, SSE, roue animée, historique, profil (liaison Riot, champions non possédés), invitations | fait |
 | 5 | Runs d'équipe (UI), éditeur de ruleset, stats et records | |
 | 6 | Images Docker de prod, Caddy / Cloudflare Tunnel, sauvegardes, documentation | |

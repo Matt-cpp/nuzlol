@@ -213,3 +213,33 @@ async def test_public_metadata(login: Login, champions: list[int]) -> None:
     schema = (await client.get("/api/rulesets/schema")).json()
     assert "game_type" in schema["properties"]
     assert (await client.get("/api/rulesets/default")).json()["name"] == "Nuzlocke classique"
+
+
+async def test_in_game_status_and_auth_config(
+    login: Login, champions: list[int], sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    from nuzlol.db.base import utcnow
+    from nuzlol.db.models import LiveGame, RiotAccount
+
+    alice = await login("alice")
+    run_id, starter = await started_solo(alice)
+    view = (await alice.get(f"/api/runs/{run_id}")).json()
+    assert view["members"][0]["in_game"] is False
+    async with sessions.begin() as s:
+        account = RiotAccount(user_id=user_id(alice), puuid="p-live", game_name="A",
+                              tag_line="EUW", platform="euw1", verified_at=utcnow())  # fmt: skip
+        s.add(account)
+        await s.flush()
+        s.add(LiveGame(riot_account_id=account.id, match_id="EUW1_9", run_id=uuid.UUID(run_id),
+                       champion_key=starter, queue_id=420))  # fmt: skip
+    view = (await alice.get(f"/api/runs/{run_id}")).json()
+    assert view["members"][0]["in_game"] is True
+    config = (await alice.get("/api/auth/config")).json()
+    assert config == {"discord": True, "dev_login": True}
+
+
+async def test_live_stream_requires_redis(login: Login) -> None:
+    alice = await login("alice")
+    run = await create_run(alice)
+    response = await alice.get(f"/api/runs/{run['id']}/live")
+    assert response.status_code == 503  # pas de Redis dans le conteneur de test

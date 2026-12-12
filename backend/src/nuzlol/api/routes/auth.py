@@ -8,7 +8,7 @@ from sqlalchemy import select
 
 from nuzlol.api.deps import SESSION_COOKIE, ContainerDep, DbSession
 from nuzlol.api.errors import ApiError
-from nuzlol.api.schemas import DevLoginIn, UserView
+from nuzlol.api.schemas import AuthConfig, DevLoginIn, UserView
 from nuzlol.api.security import session_cookie_options
 from nuzlol.auth.discord import DiscordUser
 from nuzlol.auth.sessions import create_session, revoke_session, upsert_discord_user
@@ -21,6 +21,12 @@ STATE_COOKIE = "nuzlol_oauth_state"
 
 def _redirect_uri(public_url: str) -> str:
     return f"{public_url.rstrip('/')}/api/auth/discord/callback"
+
+
+@router.get("/config")
+async def auth_config(container: ContainerDep) -> AuthConfig:
+    """Moyens de connexion disponibles (pour la page d'accueil)."""
+    return AuthConfig(discord=container.discord.configured, dev_login=container.settings.dev_login)
 
 
 @router.get("/discord/login")
