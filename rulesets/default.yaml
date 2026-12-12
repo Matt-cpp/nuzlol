@@ -1,0 +1,40 @@
+# yaml-language-server: $schema=./ruleset.schema.json
+#
+# Ruleset par défaut. Au lancement d'une run, le ruleset choisi est copié et figé dans la run :
+# le modifier ensuite ne change pas les runs en cours.
+# Le schéma (ruleset.schema.json) est généré par `python -m nuzlol.engine.schema`.
+
+schema_version: 1
+name: Nuzlocke classique
+description: Règles par défaut.
+
+starter:
+  pool_size: 3              # champions proposés au début de la run ; le joueur en choisit un
+
+game_type:
+  capture_every: 3          # une partie valide sur X est une partie de capture
+  first_capture_at: null    # rang de la 1re capture (null = X, donc parties 3, 6, 9…)
+  counter_scope: team       # team : compteur partagé en run d'équipe | player : un par joueur
+
+queues:
+  allowed: [400, 420, 440]  # Normal Draft, Ranked Solo/Duo, Ranked Flex
+
+drops:
+  enabled: true
+  chance_per_kill: 0.05     # chaque kill sur un champion ajoute 5 % de chance de le drop
+  formula: linear           # linear : 5 % × kills | compound : 1 − 0,95^kills
+  max_chance: 1.0           # plafond par champion
+  in_capture_games: true    # drops possibles aussi en partie de capture
+  max_per_game: null        # null = illimité
+
+wheel:
+  weighting: kills          # kills : poids = nombre de kills sur le champion | uniform
+
+loss:
+  keep_captures: true       # false : les captures d'une partie perdue sont annulées
+
+off_roster:
+  kill_random_champion: false  # true : jouer hors roster tue un champion vivant au hasard
+
+unowned:
+  respect_list: true        # exclure des tirages les champions non possédés (profil)

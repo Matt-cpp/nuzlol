@@ -1,0 +1,92 @@
+# Architecture : Nuzlocke LoL
+
+Document de référence : règles du jeu retenues, architecture, schéma de données, étapes.
+
+## 1. Règles du jeu (décisions)
+
+| Sujet | Règle | Paramètre du ruleset |
+|---|---|---|
+| Starter | Chaque membre reçoit N champions au hasard et en choisit un. En équipe, chacun a son propre roster. | `starter.pool_size` (3) |
+| Type de partie | Imposé par le système. La partie valide de rang n est une capture si `n ≥ F` et `(n − F) % X == 0`. | `game_type.capture_every` (3), `game_type.first_capture_at` (null = X) |
+| Compteur | N'avance qu'avec les parties valides : remakes, files non comptées et parties invalides ne comptent pas. Le type est figé à la détection. | |
+| Compteur en équipe | Partagé : les parties détectées pendant que le compteur vaut c prennent toutes le rang c + 1. Les membres qui jouent ensemble sont en capture en même temps et tirent chacun leur roue. | `game_type.counter_scope` (`team` / `player`) |
+| Drops | Tuer un champion donne une chance de le capturer. Les kills sur un même champion sont additionnés en fin de partie : un seul tirage par champion, avec une probabilité qui augmente avec les kills. Les drops sont aussi possibles en partie de capture. | `drops.chance_per_kill` (0,05), `drops.formula` (`linear` : p × kills / `compound` : 1 − (1 − p)^kills), `drops.max_chance`, `drops.in_capture_games` (true), `drops.max_per_game` |
+| Roue | En fin de partie de capture, uniquement parmi les champions tués pendant la partie, pondérés par le nombre de kills. Sans kill, la roue ne tourne pas et on passe à la partie classique suivante. | `wheel.weighting` (`kills` / `uniform`) |
+| Captures exclues | Champion déjà possédé (vivant ou mort), obtenu par drop dans la même partie, ou déclaré non possédé en jeu par le joueur. | `unowned.respect_list` (true) |
+| Défaite | Le champion joué meurt. Les captures de la partie (drops et roue) sont gardées ou annulées. Ordre de résolution : captures, puis mort, puis fin de run. Une capture peut donc sauver une run. | `loss.keep_captures` (true) |
+| Hors roster | Une partie jouée avec un champion hors roster ou mort est invalide et ne compte pas. Pénalité facultative : un champion vivant tiré au hasard meurt. | `off_roster.kill_random_champion` (false) |
+| Files | Normal Draft (400), Ranked Solo/Duo (420), Ranked Flex (440). Swiftplay et Quickplay ne sont pas comptées. | `queues.allowed` |
+| Fin de run | Un membre sans champion vivant est éliminé. La run se termine quand tous les membres le sont. « Relancer » crée une nouvelle run chaînée (`previous_run_id`), avec le compteur à zéro. | |
+| Plusieurs runs | Une partie compte pour une seule run : la « run active » que le joueur choisit en arrivant sur le site. Elle est figée à la détection. | |
+| Comptes Riot | Tous sur EUW. Un utilisateur peut lier plusieurs comptes vérifiés, et toutes ses parties comptent pour sa run active. | |
+| Équipe | Chaque membre a son roster. La run d'équipe permet de suivre ensemble les rosters, cimetières et parties de tous les membres. | |
+
+Cas limite connu : si un joueur relance une partie avant que la précédente soit traitée (match-v5 a quelques minutes de délai), la précédente est supposée valide pour calculer le rang de la nouvelle.
+
+## 2. Moteur de règles (`backend/src/nuzlol/engine`)
+
+Le moteur est **pur** : aucune entrée/sortie, aucune horloge.
+
+```python
+process(state: RunState, event: Event, ruleset: Ruleset, rng: Rng) -> Outcome(state, effects)
+replay(initial, events, ruleset, rng) -> (state, outcomes)
+```
+
+- **Événements** (`events.py`) : `run_started`, `member_joined`, `starter_chosen`, `unowned_list_updated`, `game_detected`, `game_finished` (résultat + kills par champion), `game_cancelled`.
+- **Effets** (`effects.py`) : `starter_offered`, `champion_acquired`, `champion_died`, `game_type_determined`, `off_roster_warning`, `game_counted`, `penalty_applied`, `captures_cancelled`, `wheel_spun`, `wheel_skipped`, `game_recorded`, `member_eliminated`, `run_ended`, `draw_made`. Chaque effet sait se réappliquer sur l'état.
+- **Règles** (`rules/`) : un fichier par règle. Il déclare sa section de configuration (modèle pydantic avec ses valeurs par défaut) et ses handlers `@on(Evenement, Phase.X)`. Les règles sont découvertes automatiquement : **ajouter une règle revient à ajouter un fichier**. Le ruleset, son JSON Schema (donc l'éditeur du front) et le pipeline suivent sans autre modification.
+- **Phases** : VALIDATE → ASSIGN → CHECK → COUNT → CAPTURE → DEATH → RECORD → END. Une partie écartée (remake, hors roster…) saute les phases restantes, sauf RECORD et END.
+- **Erreurs** : `RuleViolation` (commande refusée, rien n'est appliqué) et `AlreadyProcessed` (match déjà appliqué, base de l'idempotence).
+- **Hasard** (`rng.py`) : `HMAC-SHA256(graine, contexte)`, avec un contexte stable comme `drop:EUW1_123:membre:157`. Le rejeu est déterministe. Commit-reveal : `sha256(graine)` est publié au lancement et la graine révélée en fin de run. `verify.py` recalcule n'importe quel tirage.
+- **Ruleset** : `rulesets/default.yaml`, validé par pydantic et figé dans la run au lancement. `rulesets/ruleset.schema.json` est généré par `python -m nuzlol.engine.schema`.
+
+## 3. Architecture applicative
+
+```
+Cloudflare Tunnel / Caddy ── /     → front (SvelteKit SPA, fichiers statiques)
+                          └─ /api  → api (FastAPI) ── SSE /api/runs/{id}/live
+api ─┬─ PostgreSQL (source de vérité : run_events + projections)
+     └─ Redis (rate limiter partagé, cache, pub/sub temps réel) ─┬─ worker (asyncio)
+                                                                 └─ api
+```
+
+- **Service `domain`** (étape 1b) : charge l'état, appelle `process`, puis, dans **une transaction** sous `pg_advisory_xact_lock(run_id)`, ajoute l'événement à `run_events`, met à jour les projections et publie les effets sur Redis.
+- **Correction manuelle** : l'owner modifie un événement passé. Le journal est rejoué, l'owner voit le diff des conséquences, puis valide. Tout est tracé (auteur, raison).
+- **Worker** : planificateur adaptatif (sorted set Redis `next_poll_at`) et file d'ingestion dans Postgres (`ingest_jobs`, contrainte unique). Spectator sert à détecter le statut en direct et à figer le type. Match-v5 et sa timeline donnent le résultat et les kills (`CHAMPION_KILL`, `killerId` → participant → `championId`). Une réconciliation périodique via `match-v5 /ids` rattrape les parties manquées.
+- **Rate limiter** : token bucket dans Redis (Lua), par route (`euw1` / `europe`) et par méthode, synchronisé sur les headers `X-*-Rate-Limit(-Count)`. Les 429 sont gérés avec `Retry-After`. Priorités : interactif > ingestion > polling.
+- **Auth** : Discord OAuth2, sessions côté serveur (cookie HttpOnly, SameSite=Lax), vérification de l'Origin sur les requêtes qui modifient des données. Liaison Riot : icône de base à mettre dans les 15 minutes, vérifiée via summoner-v4. Un PUUID n'appartient qu'à un seul utilisateur, avec transfert si quelqu'un d'autre prouve qu'il possède le compte.
+- **Autorisation** : `require_member` / `require_owner` sur chaque route `/runs/{id}` et sur le flux SSE. Un non-membre reçoit 404. Un méta-test vérifie que chaque route est protégée.
+
+## 4. Schéma de données (étape 1b)
+
+| Table | Colonnes clés |
+|---|---|
+| `users` | id, discord_id (unique), display_name, avatar, active_run_id, unowned_champions int[] |
+| `sessions` | id_hash, user_id, expires_at |
+| `riot_accounts` | id, user_id, puuid (unique), game_name, tag_line, platform, profile_icon_id, summoner_level, verified_at |
+| `riot_verifications` | user_id, puuid, expected_icon_id, expires_at, status |
+| `champions` | key (pk), slug, name, image, ddragon_version |
+| `rulesets` | id, owner_id (null = système), name, parent_id, schema_version, config jsonb |
+| `runs` | id, name, kind, status, ruleset_snapshot jsonb, ruleset_source_id, seed, seed_commitment, previous_run_id, dates |
+| `run_members` | run_id, user_id, role (owner/member), joined_at |
+| `run_invites` | code_hash, run_id, expires_at, max_uses, uses |
+| `run_events` | id, run_id, seq (unique par run), type, payload jsonb, actor, reason, created_at, superseded_by |
+| `run_effects` | run_id, event_seq, idx, type, payload jsonb (journal des effets : historique, temps réel) |
+| `roster_entries` | projection : run_id, member_id, champion_key, status, source, acquired/died match, dates |
+| `run_games` | projection : run_id, member_id, match_id, champion, game_type, ordinal, status, win, kills jsonb ; unique(run_id, member_id, match_id) |
+| `live_games` | riot_account_id, match_id, champion, queue_id, detected_at, run_id |
+| `ingest_jobs` | puuid, match_id (unique ensemble), status, attempts, next_attempt_at, last_error |
+| `riot_cache` | key, payload jsonb, fetched_at (immuable pour les matchs terminés) |
+
+## 5. Étapes
+
+| # | Contenu | État |
+|---|---|---|
+| 0 | Squelette, CI, compose de dev | fait |
+| 1a | Moteur de règles, ruleset par défaut et schéma, RNG vérifiable, tests | fait |
+| 1b | Modèles SQLAlchemy, migration Alembic, service `domain` (transaction, verrou, projections, rejeu) | à faire (nécessite Docker) |
+| 2 | Auth Discord, client Riot et rate limiter, liaison de compte, runs solo, invitations, tests d'autorisation, front minimal | |
+| 3 | Worker : spectator, ingestion match/timeline, réconciliation, Data Dragon, corrections manuelles | |
+| 4 | Tableau de bord, SSE, roue animée, historique | |
+| 5 | Runs d'équipe (UI), éditeur de ruleset, stats et records | |
+| 6 | Images Docker de prod, Caddy / Cloudflare Tunnel, sauvegardes, documentation | |
