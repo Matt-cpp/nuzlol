@@ -31,9 +31,8 @@ from nuzlol.engine.events import (
     StarterChosen,
 )
 from nuzlol.engine.state import RunStatus
+from tests.conftest import MakeUser
 from tests.engine.harness import ruleset
-
-from .conftest import MakeUser
 
 POOL = list(range(1, 41))
 Sessions = async_sessionmaker[AsyncSession]

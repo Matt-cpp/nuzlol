@@ -20,8 +20,12 @@ jobs:
           --health-cmd "pg_isready -U nuzlol"
           --health-interval 5s
           --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
     env:
       TEST_DATABASE_URL: postgresql+asyncpg://nuzlol:nuzlol@localhost:5432/nuzlol_test
+      TEST_REDIS_URL: redis://localhost:6379/15
       REQUIRE_DB: "1"
     defaults:
       run:

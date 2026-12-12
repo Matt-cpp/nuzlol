@@ -59,6 +59,25 @@ api ─┬─ PostgreSQL (source de vérité : run_events + projections)
 - **Auth** : Discord OAuth2, sessions côté serveur (cookie HttpOnly, SameSite=Lax), vérification de l'Origin sur les requêtes qui modifient des données. Liaison Riot : icône de base à mettre dans les 15 minutes, vérifiée via summoner-v4. Un PUUID n'appartient qu'à un seul utilisateur, avec transfert si quelqu'un d'autre prouve qu'il possède le compte.
 - **Autorisation** : `require_member` / `require_owner` sur chaque route `/runs/{id}` et sur le flux SSE. Un non-membre reçoit 404. Un méta-test vérifie que chaque route est protégée.
 
+### API (`backend/src/nuzlol/api`)
+
+Documentation interactive : `/api/docs`. Erreurs toujours au format `{"error": {"code", "message"}}`.
+
+| Route | Accès | Rôle |
+|---|---|---|
+| `GET /api/auth/discord/login`, `/callback` | public | OAuth2 Discord (`state` en cookie, puis session) |
+| `POST /api/auth/dev-login` | `DEV_LOGIN=true` seulement | connexion sans Discord en local |
+| `POST /api/auth/logout` | connecté | révoque la session |
+| `GET /api/me`, `PUT /api/me/unowned`, `PUT /api/me/active-run` | connecté | profil, champions non possédés, run active |
+| `POST /api/riot-accounts/verifications`, `…/{id}/check`, `DELETE /api/riot-accounts/{id}` | connecté | liaison Riot par icône |
+| `GET/POST /api/runs` | connecté | mes runs, création (ruleset par défaut ou personnalisé, validé puis figé) |
+| `GET /api/runs/{id}`, `/games`, `/feed`, `/events`, `POST …/starter` | membre | vue de la run, historique, effets, journal, choix du starter |
+| `POST …/start`, `…/invites`, `…/manual-games`, `…/corrections(/preview)` | owner | lancement, invitations, saisie manuelle, corrections |
+| `GET /api/invites/{code}`, `POST …/join` | connecté | aperçu et adhésion |
+| `GET /api/health`, `/champions`, `/rulesets/default`, `/rulesets/schema` | public | divers |
+
+Sécurité : les requêtes qui modifient des données doivent porter `Origin` = `PUBLIC_URL` (CSRF). Les cookies sont `HttpOnly; SameSite=Lax` (et `Secure` en HTTPS). Les tests d'autorisation découvrent automatiquement toutes les routes `{run_id}` : garde obligatoire, 404 pour un non-membre, 401 pour un anonyme, 403 pour un membre sur une route d'owner.
+
 ## 4. Schéma de données (`backend/src/nuzlol/db/models.py`, migration `0001`)
 
 | Table | Colonnes clés |
@@ -88,7 +107,7 @@ api ─┬─ PostgreSQL (source de vérité : run_events + projections)
 | 0 | Squelette, CI, compose de dev | fait |
 | 1a | Moteur de règles, ruleset par défaut et schéma, RNG vérifiable, tests | fait |
 | 1b | Modèles SQLAlchemy, migration Alembic, service `domain` (transaction, verrou, projections, rejeu, corrections) | fait |
-| 2 | Auth Discord, client Riot et rate limiter, liaison de compte, runs solo, invitations, tests d'autorisation, front minimal | |
+| 2 | Auth Discord, client Riot et rate limiter, liaison de compte, API des runs, invitations, saisie manuelle et corrections, tests d'autorisation | fait (backend ; le front arrive avec l'étape 4) |
 | 3 | Worker : spectator, ingestion match/timeline, réconciliation, Data Dragon, corrections manuelles | |
 | 4 | Tableau de bord, SSE, roue animée, historique | |
 | 5 | Runs d'équipe (UI), éditeur de ruleset, stats et records | |

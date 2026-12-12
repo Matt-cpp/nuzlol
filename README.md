@@ -42,16 +42,34 @@ Les tests d'intégration (`tests/domain`) créent leur propre base `nuzlol_test`
 PostgreSQL (`TEST_DATABASE_URL` pour en changer). Sans PostgreSQL, ils sont ignorés
 (`REQUIRE_DB=1` les rend obligatoires, comme en CI).
 
+Lancer l'API en local (documentation interactive sur http://localhost:8000/api/docs) :
+
+```sh
+cd backend
+uvicorn nuzlol.api.app:app --reload
+```
+
+Sans application Discord, mettre `DEV_LOGIN=true` dans `.env` pour se connecter avec
+`POST /api/auth/dev-login`. Pour Discord : créer une application sur
+https://discord.com/developers, ajouter l'URL de redirection
+`<PUBLIC_URL>/api/auth/discord/callback` et renseigner `DISCORD_CLIENT_ID` /
+`DISCORD_CLIENT_SECRET`.
+
 ## Organisation
 
 ```
 backend/src/nuzlol/engine/   moteur de règles pur (aucune entrée/sortie)
   rules/                     une règle par fichier, découverte automatiquement
 backend/src/nuzlol/db/       modèles SQLAlchemy
-backend/src/nuzlol/domain/   services applicatifs (transaction + moteur + projections)
+backend/src/nuzlol/domain/   services applicatifs (runs, comptes Riot, invitations)
+backend/src/nuzlol/api/      API FastAPI (routes, contrôle d'accès, CSRF)
+backend/src/nuzlol/auth/     Discord OAuth2 et sessions
+backend/src/nuzlol/riot/     client Riot et rate limiter Redis
 backend/migrations/          migrations Alembic
 backend/tests/engine/        tests du moteur (unitaires et propriétés)
 backend/tests/domain/        tests d'intégration PostgreSQL
+backend/tests/api/           tests de l'API (dont autorisation), Riot et Discord simulés
+backend/tests/riot/          client Riot (simulé) et rate limiter (Redis réel)
 rulesets/                    ruleset par défaut et son JSON Schema
 deploy/                      fichiers Docker Compose
 docs/                        architecture et décisions

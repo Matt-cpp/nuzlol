@@ -19,7 +19,8 @@ MakeUser = Callable[..., Awaitable[uuid.UUID]]
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     for item in items:
-        if "tests/domain" in item.nodeid.replace("\\", "/"):
+        uses_db = "engine" in getattr(item, "fixturenames", ())
+        if uses_db or "test_migrations" in item.nodeid:
             item.add_marker(pytest.mark.db)
 
 

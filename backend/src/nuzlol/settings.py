@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from functools import cache
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -30,7 +31,17 @@ class Settings(BaseSettings):
     allowed_discord_ids: list[str] = Field(default_factory=list[str])
 
     public_url: str = "http://localhost:5173"
-    session_secret: SecretStr = SecretStr("change-me")
+    # Connexion sans Discord (POST /api/auth/dev-login). Uniquement en développement local.
+    dev_login: bool = False
+
+    @property
+    def public_origin(self) -> str:
+        parts = urlsplit(self.public_url)
+        return f"{parts.scheme}://{parts.netloc}"
+
+    @property
+    def secure_cookies(self) -> bool:
+        return self.public_url.startswith("https://")
 
 
 @cache
