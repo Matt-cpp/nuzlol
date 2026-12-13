@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { api, errorMessage } from '#lib/api.ts';
+	import { ApiError, api, errorMessage } from '#lib/api.ts';
 	import ChampionIcon from '#lib/components/ChampionIcon.svelte';
 	import { champions, session, toasts } from '#lib/state.svelte.ts';
 	import type { Records, RiotAccount, Verification } from '#lib/types.ts';
@@ -31,26 +31,55 @@
 			.sort((a, b) => a.name.localeCompare(b.name, 'fr'))
 	);
 
+	// La vérification en cours survit à un rechargement de la page.
+	const STORED = 'nuzlol:verification';
+	let checkStatus = $state('');
+
+	$effect(() => {
+		const saved = sessionStorage.getItem(STORED);
+		if (!saved) return;
+		const restored = JSON.parse(saved) as Verification;
+		if (new Date(restored.expires_at).getTime() > Date.now()) verification = restored;
+		else sessionStorage.removeItem(STORED);
+	});
+
+	function setVerification(value: Verification | null) {
+		verification = value;
+		checkStatus = '';
+		if (value) sessionStorage.setItem(STORED, JSON.stringify(value));
+		else sessionStorage.removeItem(STORED);
+	}
+
+	// Riot met parfois une à deux minutes à voir la nouvelle icône : on revérifie tout seul.
+	$effect(() => {
+		if (!verification) return;
+		const timer = setInterval(() => check(true), 10_000);
+		return () => clearInterval(timer);
+	});
+
 	async function startLink(event: SubmitEvent) {
 		event.preventDefault();
 		try {
-			verification = await api.post<Verification>('/riot-accounts/verifications', { riot_id: riotId });
+			setVerification(await api.post<Verification>('/riot-accounts/verifications', { riot_id: riotId }));
 		} catch (error) {
 			toasts.push(errorMessage(error), 'error');
 		}
 	}
 
-	async function check() {
-		if (!verification) return;
+	async function check(automatic = false) {
+		if (!verification || checking) return;
 		checking = true;
 		try {
 			const account = await api.post<RiotAccount>(`/riot-accounts/verifications/${verification.id}/check`);
 			toasts.push(`${account.game_name}#${account.tag_line} est lié à ton profil`, 'success');
-			verification = null;
+			setVerification(null);
 			riotId = '';
 			await session.refresh();
 		} catch (error) {
-			toasts.push(errorMessage(error), 'error');
+			const pending = error instanceof ApiError && (error.code === 'icon_mismatch' || error.status === 503);
+			if (pending) checkStatus = errorMessage(error);
+			else setVerification(null);
+			if (!automatic || !pending) toasts.push(errorMessage(error), 'error');
 		} finally {
 			checking = false;
 		}
@@ -119,15 +148,18 @@
 					<div class="faint">Icône n°{verification.expected_icon_id}<br />Expire dans {minutesLeft(verification.expires_at)} min</div>
 				</div>
 				<div class="row">
-					<button class="btn primary" onclick={check} disabled={checking}>Vérifier</button>
-					<button class="btn ghost" onclick={() => (verification = null)}>Annuler</button>
+					<button class="btn primary" onclick={() => check()} disabled={checking}>Vérifier</button>
+					<button class="btn ghost" onclick={() => setVerification(null)}>Annuler</button>
 				</div>
+				<p class="faint" aria-live="polite">
+					{checkStatus || 'Vérification automatique toutes les 10 secondes.'}
+				</p>
 				<p class="faint">Tu pourras remettre ton icône habituelle juste après.</p>
 			</div>
 		{:else}
 			<form class="row" onsubmit={startLink}>
 				<label class="sr-only" for="riot-id">Riot ID</label>
-				<input id="riot-id" type="text" placeholder="Nom#TAG" bind:value={riotId} required maxlength="30" />
+				<input id="riot-id" type="text" placeholder="Nom#TAG" bind:value={riotId} required maxlength="64" />
 				<button class="btn" type="submit">Lier un compte</button>
 			</form>
 		{/if}

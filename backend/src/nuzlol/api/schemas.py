@@ -73,7 +73,7 @@ class DevLoginIn(BaseModel):
 
 
 class VerificationIn(BaseModel):
-    riot_id: str = Field(min_length=5, max_length=30, examples=["Faker#KR1"])
+    riot_id: str = Field(min_length=1, max_length=64, examples=["Faker#KR1"])
 
 
 class VerificationView(Out):
@@ -114,6 +114,13 @@ class MemberView(BaseModel):
     starter_offer: list[int] | None
     current_game: PendingGame | None
     next_game: NextGameInfo | None
+
+
+class SyncView(BaseModel):
+    accounts: int = Field(description="Comptes Riot interrogés")
+    in_game: int = Field(description="Comptes actuellement en partie")
+    processed: int = Field(description="Parties terminées traitées tout de suite")
+    waiting: int = Field(description="Parties terminées pas encore publiées par Riot")
 
 
 class RunView(BaseModel):

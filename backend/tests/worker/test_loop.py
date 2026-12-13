@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nuzlol.db.models import Champion
-from nuzlol.riot.client import RiotAuthError
+from nuzlol.riot.client import RiotAuthError, RiotUnavailable
 from nuzlol.riot.ddragon import DDRAGON, sync_champions
 from nuzlol.worker.loop import (
     IDLE,
@@ -97,6 +97,28 @@ async def test_polling_schedule() -> None:
     clock.now = RECONCILE_EVERY
     await worker.poll_tick()
     assert tracker.reconciles.count(a.account_id) == 2
+
+
+async def test_a_failing_account_does_not_block_the_others() -> None:
+    a, b = account(), account()
+    tracker, clock = FakeTracker([a, b]), FakeClock()
+    reconciled: list[uuid.UUID] = []
+
+    async def reconcile(acc: TrackedAccount) -> int:
+        if acc is a:
+            raise RiotUnavailable("match-v5 indisponible")
+        reconciled.append(acc.account_id)
+        return 0
+
+    tracker.reconcile = reconcile  # type: ignore[method-assign]
+    worker = make_worker(tracker, clock)
+    await worker.poll_tick()
+    assert tracker.polls == [a.account_id, b.account_id]
+    assert reconciled == [b.account_id]
+
+    clock.now = 1.0  # le rattrapage raté n'est pas retenté à chaque seconde
+    await worker.poll_tick()
+    assert reconciled == [b.account_id]
 
 
 async def test_accounts_leaving_their_run_are_dropped() -> None:

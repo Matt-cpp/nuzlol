@@ -43,12 +43,16 @@ from nuzlol.engine.events import GameCancelled, GameDetected
 from nuzlol.engine.state import RunStatus
 from nuzlol.riot.client import RiotAuthError, RiotClient, RiotError
 from nuzlol.riot.parsing import MatchParseError, parse_player_game, trim_timeline
+from nuzlol.riot.ratelimit import Priority, RiotRateLimited
 
 log = logging.getLogger(__name__)
 
-FIRST_INGEST_DELAY = timedelta(seconds=60)  # match-v5 publie la partie après quelques minutes
+# Mesuré : match-v5 publie match et timeline dès que spectator ne voit plus la partie.
+# Un match en retard est simplement retenté (`retry_delay`).
+FIRST_INGEST_DELAY = timedelta(seconds=15)
 MAX_ATTEMPTS = 12  # ≈ 2 h 30 de tentatives au total
 RECONCILE_LOOKBACK = timedelta(days=2)
+UNKNOWN_CHAMPION = 0  # `LiveGame.champion_key` quand spectator masque le joueur
 
 
 def retry_delay(attempts: int) -> timedelta:
@@ -57,6 +61,15 @@ def retry_delay(attempts: int) -> timedelta:
 
 class PresencePublisher(Protocol):
     async def presence(self, run_id: uuid.UUID) -> None: ...
+
+
+@dataclass(frozen=True)
+class SyncReport:
+    """Résultat d'une synchronisation manuelle d'un compte."""
+
+    in_game: bool
+    processed: int  # parties traitées tout de suite
+    waiting: int  # parties terminées que match-v5 ne publie pas encore
 
 
 @dataclass(frozen=True)
@@ -77,8 +90,12 @@ class Tracker:
         clock: Callable[[], datetime] = utcnow,
         first_delay: timedelta = FIRST_INGEST_DELAY,
         publisher: PresencePublisher | None = None,
+        interactive: bool = False,
     ) -> None:
+        """`interactive` : appels Riot prioritaires et bornés dans le temps (synchronisation
+        demandée depuis l'interface) au lieu des priorités de fond du worker."""
         self._publisher = publisher
+        self._interactive = interactive
         self._sessions = sessions
         self._riot = riot
         self._runs = runs
@@ -87,17 +104,24 @@ class Tracker:
 
     # --- Comptes suivis ---------------------------------------------------------------------
 
-    async def tracked_accounts(self) -> list[TrackedAccount]:
-        """Comptes Riot vérifiés des joueurs dont la run active est en cours (et non éliminés)."""
+    def _priority(self, default: Priority) -> Priority:
+        return Priority.INTERACTIVE if self._interactive else default
+
+    async def tracked_accounts(self, run_id: uuid.UUID | None = None) -> list[TrackedAccount]:
+        """Comptes Riot vérifiés des joueurs dont la run active est en cours (et non éliminés),
+        éventuellement limités à une run."""
+        query = (
+            select(RiotAccount, Run)
+            .join(User, User.id == RiotAccount.user_id)
+            .join(Run, Run.id == User.active_run_id)
+            .join(RunMember, (RunMember.run_id == Run.id) & (RunMember.user_id == User.id))
+            .where(Run.status == RunStatus.ACTIVE, RunMember.eliminated.is_(False))
+            .order_by(RiotAccount.created_at)
+        )
+        if run_id is not None:
+            query = query.where(Run.id == run_id)
         async with self._sessions() as session:
-            rows = await session.execute(
-                select(RiotAccount, Run)
-                .join(User, User.id == RiotAccount.user_id)
-                .join(Run, Run.id == User.active_run_id)
-                .join(RunMember, (RunMember.run_id == Run.id) & (RunMember.user_id == User.id))
-                .where(Run.status == RunStatus.ACTIVE, RunMember.eliminated.is_(False))
-                .order_by(RiotAccount.created_at)
-            )
+            rows = await session.execute(query)
             return [
                 TrackedAccount(a.id, a.puuid, a.user_id, run.id, run.started_at) for a, run in rows
             ]
@@ -106,7 +130,7 @@ class Tracker:
 
     async def poll(self, account: TrackedAccount) -> bool:
         """Une interrogation spectator. Renvoie True si le joueur est en partie."""
-        game = await self._riot.active_game(account.puuid)
+        game = await self._riot.active_game(account.puuid, self._priority(Priority.BACKGROUND))
         now = self._clock()
         current = game.match_id if game else None
         detected: GameDetected | None = None
@@ -130,18 +154,21 @@ class Tracker:
                     if existing.ended_at is not None and existing.run_id is not None:
                         presence_changed.add(existing.run_id)
                     existing.ended_at = None  # spectator a « clignoté » : même partie
-                elif champion is not None:
+                else:
+                    # Joueur anonymisé par spectator (PUUID absent) : on suit quand même la
+                    # partie pour voir sa fin ; son type sera déterminé à l'ingestion.
                     session.add(
                         LiveGame(
                             riot_account_id=account.account_id,
                             match_id=current,
                             run_id=account.run_id,
-                            champion_key=champion,
+                            champion_key=champion or UNKNOWN_CHAMPION,
                             queue_id=game.queue_id,
                             detected_at=now,
                         )
                     )
                     presence_changed.add(account.run_id)
+                if existing is None and champion is not None:
                     detected = GameDetected(
                         member_id=str(account.user_id),
                         match_id=current,
@@ -164,7 +191,10 @@ class Tracker:
         if account.run_started_at is not None:
             since = max(since, account.run_started_at)
         match_ids = await self._riot.match_ids(
-            account.puuid, start_time=int(since.timestamp()), count=20
+            account.puuid,
+            start_time=int(since.timestamp()),
+            count=20,
+            priority=self._priority(Priority.BACKGROUND),
         )
         created = 0
         async with self._sessions.begin() as session:
@@ -236,7 +266,53 @@ class Tracker:
             processed += 1
         return processed
 
-    async def ingest(self, job_id: int) -> None:
+    async def sync(self, account: TrackedAccount) -> SyncReport:
+        """Synchronisation demandée par un joueur : clôt la partie si elle est finie, rattrape
+        les parties manquées, puis traite tout de suite les parties en attente du compte sans
+        attendre leur échéance. Un match pas encore publié reste en attente sans consommer
+        les tentatives du worker."""
+        in_game = await self.poll(account)
+        await self.reconcile(account)
+        async with self._sessions() as session:
+            job_ids = list(
+                await session.scalars(
+                    select(IngestJob.id)
+                    .where(
+                        IngestJob.puuid == account.puuid, IngestJob.status == IngestStatus.PENDING
+                    )
+                    .order_by(IngestJob.next_attempt_at, IngestJob.id)
+                    .limit(20)
+                )
+            )
+        processed = waiting = 0
+        for job_id in job_ids:
+            async with self._sessions.begin() as session:
+                job = await session.scalar(
+                    select(IngestJob)
+                    .where(IngestJob.id == job_id, IngestJob.status == IngestStatus.PENDING)
+                    .with_for_update(skip_locked=True)
+                )
+                if job is None:  # pris entre-temps par le worker
+                    continue
+                job.status = IngestStatus.RUNNING
+            if await self.ingest(job_id, manual=True):
+                processed += 1
+            else:
+                waiting += 1
+        return SyncReport(in_game=in_game, processed=processed, waiting=waiting)
+
+    async def ingest(self, job_id: int, *, manual: bool = False) -> bool:
+        """Traite un job « en cours ». Renvoie False s'il est remis en attente (match pas encore
+        publié, Riot indisponible). Une tentative `manual` ne compte pas dans `MAX_ATTEMPTS`.
+        Quoi qu'il arrive, le job ne reste pas bloqué « en cours »."""
+        try:
+            return await self._ingest(job_id, manual)
+        except BaseException as exc:
+            with contextlib.suppress(Exception):
+                await self._release(job_id, type(exc).__name__)
+            raise
+
+    async def _ingest(self, job_id: int, manual: bool) -> bool:
         async with self._sessions() as session:
             job = await session.get(IngestJob, job_id)
             assert job is not None
@@ -247,31 +323,38 @@ class Tracker:
             run = await session.get(Run, run_id) if run_id else None
         if run is None or user_id is None:
             await self._finish(job_id, IngestStatus.DONE, "no_run" if run is None else "unlinked")
-            return
+            return True
+        match: dict[str, Any] | None = None
+        timeline: dict[str, Any] | None = None
+        error = "not_yet"
         try:
-            match = await self._cached(f"match:{match_id}", lambda: self._riot.match(match_id))
-            timeline = (
-                await self._cached(f"timeline:{match_id}", self._timeline_fetcher(match_id))
-                if match is not None
-                else None
+            match = await self._cached(
+                f"match:{match_id}",
+                lambda: self._riot.match(match_id, self._priority(Priority.INGEST)),
             )
+            if match is not None:
+                timeline = await self._cached(
+                    f"timeline:{match_id}", self._timeline_fetcher(match_id)
+                )
         except RiotAuthError:
             await self._finish(job_id, IngestStatus.PENDING, "riot_key_invalid", retry=False)
             raise
-        except RiotError as exc:
-            await self._retry_or_fail(job_id, attempts, run.id, user_id, match_id, str(exc))
-            return
+        except (RiotError, RiotRateLimited) as exc:
+            error = str(exc)
         if match is None or timeline is None:
-            await self._retry_or_fail(job_id, attempts, run.id, user_id, match_id, "not_yet")
-            return
+            if manual:
+                await self._finish(job_id, IngestStatus.PENDING, error)
+            else:
+                await self._retry_or_fail(job_id, attempts, run.id, user_id, match_id, error)
+            return False
         try:
             game = parse_player_game(match, timeline, puuid)
         except MatchParseError as exc:
             await self._finish(job_id, IngestStatus.FAILED, str(exc))
-            return
+            return True
         if run.started_at is not None and game.started_at < run.started_at:
             await self._finish(job_id, IngestStatus.DONE, "before_run")
-            return
+            return True
         try:
             await self._runs.submit(run.id, game.to_event(str(user_id)), occurred_at=game.ended_at)
             outcome = None
@@ -280,10 +363,20 @@ class Tracker:
         except RuleViolation as exc:
             outcome = exc.code
         await self._finish(job_id, IngestStatus.DONE, outcome)
+        return True
+
+    async def _release(self, job_id: int, error: str) -> None:
+        """Remet en attente un job resté « en cours » après une erreur inattendue."""
+        async with self._sessions.begin() as session:
+            await session.execute(
+                update(IngestJob)
+                .where(IngestJob.id == job_id, IngestJob.status == IngestStatus.RUNNING)
+                .values(status=IngestStatus.PENDING, last_error=error[:200])
+            )
 
     def _timeline_fetcher(self, match_id: str) -> Callable[[], Awaitable[Any]]:
         async def fetch() -> Any:
-            data: Any = await self._riot.timeline(match_id)
+            data: Any = await self._riot.timeline(match_id, self._priority(Priority.INGEST))
             return trim_timeline(cast(dict[str, Any], data)) if isinstance(data, dict) else data
 
         return fetch

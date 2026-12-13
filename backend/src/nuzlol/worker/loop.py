@@ -101,6 +101,7 @@ class Worker:
     async def poll_tick(self) -> None:
         if self.clock() >= self._next_refresh:
             await self.refresh_accounts()
+        # Une erreur sur un compte ne bloque ni les autres comptes ni son prochain passage.
         for entry in list(self._schedule.values()):
             now = self.clock()
             if now >= entry.next_poll:
@@ -111,14 +112,24 @@ class Worker:
                 except RiotError as exc:
                     log.warning("Spectator indisponible : %s", exc)
                     in_game = False
+                except Exception:
+                    log.exception("Échec du suivi du compte %s", entry.account.account_id)
+                    in_game = False
                 if in_game:
                     entry.last_in_game = now
                 entry.next_poll = now + next_poll_delay(in_game, entry.last_in_game, now)
             if now >= entry.next_reconcile:
-                created = await self.tracker.reconcile(entry.account)
+                entry.next_reconcile = now + RECONCILE_EVERY
+                try:
+                    created = await self.tracker.reconcile(entry.account)
+                except RiotAuthError:
+                    raise
+                except Exception:
+                    log.exception("Échec du rattrapage du compte %s", entry.account.account_id)
+                    entry.next_reconcile = now + RECENT  # nouvel essai bientôt
+                    continue
                 if created:
                     log.info("Rattrapage : %d partie(s) à traiter", created)
-                entry.next_reconcile = now + RECONCILE_EVERY
 
     async def jobs_tick(self) -> None:
         await self.tracker.process_due()

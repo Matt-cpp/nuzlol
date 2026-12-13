@@ -130,6 +130,13 @@ export interface Verification {
 	expires_at: string;
 }
 
+export interface SyncResult {
+	accounts: number;
+	in_game: number;
+	processed: number;
+	waiting: number;
+}
+
 export interface InviteCreated {
 	id: string;
 	code: string;

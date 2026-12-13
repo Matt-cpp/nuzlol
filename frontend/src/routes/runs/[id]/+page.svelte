@@ -8,7 +8,7 @@
 	import Wheel from '#lib/components/Wheel.svelte';
 	import { describe, gameOutcome, gameTypeLabel, queueName } from '#lib/feed.ts';
 	import { champions, session, toasts } from '#lib/state.svelte.ts';
-	import type { Effect, Game, InviteCreated, MemberStats, RunSummary, RunView, WheelSpin } from '#lib/types.ts';
+	import type { Effect, Game, InviteCreated, MemberStats, RunSummary, RunView, SyncResult, WheelSpin } from '#lib/types.ts';
 
 	const runId = $derived(page.params.id ?? '');
 
@@ -132,6 +132,31 @@
 			await session.refresh();
 		}, 'Tes parties comptent maintenant pour cette run');
 
+	// Synchronisation manuelle : au cas où une fin de partie n'aurait pas encore été vue.
+	let syncing = $state(false);
+
+	function syncMessage(result: SyncResult): string {
+		const plural = (n: number, word: string) => `${n} partie${n > 1 ? 's' : ''} ${word}${n > 1 ? 's' : ''}`;
+		const parts: string[] = [];
+		if (result.processed) parts.push(plural(result.processed, 'traitée'));
+		if (result.waiting) parts.push(`${plural(result.waiting, 'terminée')} mais pas encore publiée${result.waiting > 1 ? 's' : ''} par Riot : réessaie dans une minute`);
+		if (!parts.length && result.in_game) parts.push('Partie en cours : elle sera traitée à sa fin');
+		return parts.join(' · ') || 'Tout est à jour';
+	}
+
+	async function sync() {
+		syncing = true;
+		try {
+			const result = await api.post<SyncResult>(`/runs/${runId}/sync`);
+			toasts.push(syncMessage(result), result.waiting ? 'info' : 'success');
+			await refreshAfterEffects();
+		} catch (error) {
+			toasts.push(errorMessage(error), 'error');
+		} finally {
+			syncing = false;
+		}
+	}
+
 	async function restart() {
 		if (!confirm('Relancer la run ? Une nouvelle run repart du choix du starter, avec les mêmes joueurs et les mêmes règles.')) return;
 		try {
@@ -210,6 +235,11 @@
 			{/if}
 			{#if isOwner && run.status === 'finished'}
 				<button class="btn primary" onclick={restart}>Relancer la run</button>
+			{/if}
+			{#if run.status === 'active'}
+				<button class="btn" onclick={sync} disabled={syncing} title="Récupérer tout de suite les parties terminées des joueurs de la run">
+					{syncing ? 'Synchronisation…' : 'Synchroniser'}
+				</button>
 			{/if}
 			{#if isOwner && run.status !== 'lobby'}
 				<a class="btn ghost" href="/runs/{run.id}/admin">Corrections</a>

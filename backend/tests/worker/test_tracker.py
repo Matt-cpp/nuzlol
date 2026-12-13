@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from collections.abc import AsyncIterator
 from datetime import timedelta
@@ -390,3 +391,109 @@ async def test_job_without_run_is_closed(sessions: Sessions, tracker: Tracker) -
     await tracker.process_due()
     (job,) = await rows(sessions, IngestJob)
     assert (job.status, job.last_error) == (IngestStatus.DONE, "no_run")
+
+
+# --- Synchronisation manuelle -------------------------------------------------------------------
+
+
+@pytest.fixture
+async def slow_tracker(
+    sessions: Sessions, service: RunService, riot_mock: respx.Router
+) -> AsyncIterator[Tracker]:
+    """Tracker avec le vrai délai avant la première ingestion (`FIRST_INGEST_DELAY`)."""
+    http = httpx.AsyncClient(transport=httpx.MockTransport(riot_mock.handler))
+    yield Tracker(sessions, RiotClient(http, "RGAPI-test", backoff=0), service)
+    await http.aclose()
+
+
+async def test_sync_ingests_a_finished_game_without_waiting(
+    sessions: Sessions,
+    service: RunService,
+    make_user: MakeUser,
+    slow_tracker: Tracker,
+    riot_mock: respx.Router,
+) -> None:
+    account = await setup_player(sessions, service, make_user, "ranked_win")
+    mock_live(riot_mock, "ranked_win")
+    await slow_tracker.poll(account)
+    mock_offline(riot_mock, "ranked_win")
+    mock_history(riot_mock, "ranked_win")
+    mock_match(riot_mock, "ranked_win")
+
+    report = await slow_tracker.sync(account)
+
+    assert (report.in_game, report.processed, report.waiting) == (False, 1, 0)
+    (live,) = await rows(sessions, LiveGame)
+    assert live.ended_at is not None
+    (game,) = await rows(sessions, RunGame)
+    assert (game.status, game.win) == ("valid", True)
+    assert (await rows(sessions, IngestJob))[0].status is IngestStatus.DONE
+
+
+async def test_sync_finds_games_spectator_missed(
+    sessions: Sessions,
+    service: RunService,
+    make_user: MakeUser,
+    slow_tracker: Tracker,
+    riot_mock: respx.Router,
+) -> None:
+    account = await setup_player(sessions, service, make_user, "ranked_loss")
+    mock_offline(riot_mock, "ranked_loss")
+    mock_history(riot_mock, "ranked_loss")
+    mock_match(riot_mock, "ranked_loss")
+    report = await slow_tracker.sync(account)
+    assert report.processed == 1
+    (game,) = await rows(sessions, RunGame)
+    assert game.win is False
+
+
+async def test_sync_does_not_use_up_the_retries_of_an_unpublished_match(
+    sessions: Sessions,
+    service: RunService,
+    make_user: MakeUser,
+    slow_tracker: Tracker,
+    riot_mock: respx.Router,
+) -> None:
+    account = await setup_player(sessions, service, make_user, "ranked_win")
+    mock_live(riot_mock, "ranked_win")
+    await slow_tracker.poll(account)
+    mock_offline(riot_mock, "ranked_win")
+    mock_history(riot_mock, "ranked_win", ids=[])  # match-v5 ne la connaît pas encore
+    riot_mock.get(f"{EUROPE}/lol/match/v5/matches/{match_id('ranked_win')}").respond(404)
+
+    for _ in range(MAX_ATTEMPTS + 1):
+        report = await slow_tracker.sync(account)
+        assert (report.processed, report.waiting) == (0, 1)
+    (job,) = await rows(sessions, IngestJob)
+    assert (job.status, job.attempts, job.last_error) == (IngestStatus.PENDING, 0, "not_yet")
+    assert await rows(sessions, RunGame) == []
+
+
+async def test_anonymized_player_game_end_is_still_detected(
+    sessions: Sessions,
+    service: RunService,
+    make_user: MakeUser,
+    tracker: Tracker,
+    riot_mock: respx.Router,
+) -> None:
+    """Spectator peut masquer le PUUID d'un joueur : la partie est suivie sans son champion,
+    puis traitée normalement à sa fin."""
+    account = await setup_player(sessions, service, make_user, "ranked_win")
+    route = mock_live(riot_mock, "ranked_win")
+    payload = json.loads(route.return_value.content)  # type: ignore[union-attr]
+    for p in payload["participants"]:
+        p["puuid"] = None
+    route.respond(200, json=payload)
+
+    assert await tracker.poll(account) is True
+    (live,) = await rows(sessions, LiveGame)
+    assert live.ended_at is None
+    state, _ = await service.load(account.run_id)
+    assert state.members[str(account.user_id)].pending == {}  # type inconnu pour l'instant
+
+    mock_offline(riot_mock, "ranked_win")
+    mock_match(riot_mock, "ranked_win")
+    assert await tracker.poll(account) is False
+    assert await tracker.process_due() == 1
+    (game,) = await rows(sessions, RunGame)
+    assert (game.status, game.win, game.live) == ("valid", True, False)

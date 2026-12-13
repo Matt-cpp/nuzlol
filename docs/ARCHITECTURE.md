@@ -63,10 +63,12 @@ api ─┬─ PostgreSQL (source de vérité : run_events + projections)
 
 - **Comptes suivis** : comptes Riot vérifiés des joueurs dont la run active est en cours et qui ne sont pas éliminés (liste rafraîchie chaque minute).
 - **Polling spectator adaptatif** : 60 s en partie, 45 s dans les 15 min qui suivent une partie, 180 s sinon.
-- **Détection** : `live_games` garde la run ciblée, figée à la détection. Le moteur reçoit `game_detected`, qui fige le type de partie et lève l'alerte « hors roster ».
-- **Fin de partie** : un job `ingest_jobs` est créé (unique par PUUID + match). L'ingestion récupère le match et la timeline, mis en cache dans `riot_cache` sans les `participantFrames`. Elle en déduit le résultat et les kills (`CHAMPION_KILL` → `killerId` → `victimId` → champion), puis soumet `game_finished`.
+- **Détection** : `live_games` garde la run ciblée, figée à la détection. Le moteur reçoit `game_detected`, qui fige le type de partie et lève l'alerte « hors roster ». Si spectator masque le joueur (PUUID absent), la partie est suivie quand même (champion inconnu) pour voir sa fin ; son type est alors déterminé à l'ingestion.
+- **Fin de partie** : un job `ingest_jobs` est créé (unique par PUUID + match), traité 15 s plus tard (mesuré : match-v5 publie le match dès que spectator ne voit plus la partie). L'ingestion récupère le match et la timeline, mis en cache dans `riot_cache` sans les `participantFrames`. Elle en déduit le résultat et les kills (`CHAMPION_KILL` → `killerId` → `victimId` → champion), puis soumet `game_finished`.
 - **Rattrapage** toutes les 10 min (`match-v5 /ids` depuis le début de la run) : les parties manquées sont traitées dans l'ordre chronologique. Les parties antérieures au lancement de la run sont ignorées.
 - **Match pas encore publié** : nouvelles tentatives espacées de 1 à 15 min. Après environ 2 h 30, le job échoue et la partie est annulée (`game_cancelled`).
+- **Synchronisation manuelle** (bouton « Synchroniser » d'une run, `POST /api/runs/{id}/sync`) : pour chaque compte suivi de la run, interrogation spectator, rattrapage, puis traitement immédiat des jobs en attente, en priorité interactive. Un match pas encore publié reste en attente sans consommer les tentatives du worker. Une synchronisation par run toutes les 15 s au plus.
+- **Robustesse** : une erreur sur un compte n'interrompt pas le suivi des autres ; un job interrompu par une erreur inattendue est remis en attente au lieu de rester « en cours ».
 - **Clé refusée** (401/403) : le worker se met en pause 5 min, le job reste en attente et rien n'est perdu. Les jobs interrompus par un arrêt brutal repartent au démarrage.
 - **Data Dragon** : vérifié toutes les 6 h, la table `champions` (noms en français) n'est mise à jour qu'à un nouveau patch.
 - **Fixtures** : vraies parties EUW anonymisées (`scripts/fetch_fixtures.py`). Les tests recoupent les kills reconstitués depuis la timeline avec les statistiques officielles des 10 joueurs.

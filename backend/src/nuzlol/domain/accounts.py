@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import random
 import re
+import unicodedata
 import uuid
 from datetime import timedelta
 
@@ -24,7 +25,9 @@ from nuzlol.riot.client import RiotClient
 
 VERIFICATION_TTL = timedelta(minutes=15)
 BASE_ICONS = range(0, 29)  # icônes disponibles sur tous les comptes
-RIOT_ID = re.compile(r"^\s*(?P<name>[^#]{3,16})\s*#\s*(?P<tag>[A-Za-z0-9]{2,5})\s*$")
+# Nom : 3 à 16 caractères ; tag : 3 à 5 lettres ou chiffres, de n'importe quel alphabet
+# (`[^\W_]`). On tolère un tag de 2 caractères (anciens comptes).
+RIOT_ID = re.compile(r"^\s*(?P<name>[^#]{3,16}?)\s*#\s*(?P<tag>[^\W_]{2,5})\s*$")
 
 
 class AccountError(Exception):
@@ -34,10 +37,25 @@ class AccountError(Exception):
         self.message = message
 
 
+def clean_riot_id(value: str) -> str:
+    """Nettoie un Riot ID collé : le client du jeu l'entoure de caractères invisibles
+    (isolations bidirectionnelles U+2066…U+2069), et certains claviers produisent un dièse
+    ou des espaces « pleine chasse » / insécables."""
+    text = unicodedata.normalize("NFC", value).replace("＃", "#")
+    return "".join(
+        " " if unicodedata.category(c) == "Zs" else c
+        for c in text
+        if unicodedata.category(c) != "Cf"
+    )
+
+
 def parse_riot_id(value: str) -> tuple[str, str]:
-    match = RIOT_ID.match(value)
+    match = RIOT_ID.match(clean_riot_id(value))
     if match is None:
-        raise AccountError("invalid_riot_id", "Riot ID invalide : format attendu Nom#TAG")
+        raise AccountError(
+            "invalid_riot_id",
+            "Riot ID invalide : format attendu Nom#TAG (3 à 16 caractères, puis 3 à 5 après le #)",
+        )
     return match["name"].strip(), match["tag"]
 
 
@@ -85,10 +103,11 @@ async def check_verification(
         raise AccountError("verification_expired", "Délai dépassé : recommence la vérification")
     summoner = await riot.summoner_by_puuid(verification.puuid)
     if summoner is None or summoner.profile_icon_id != verification.expected_icon_id:
+        seen = f" (Riot voit encore la n°{summoner.profile_icon_id})" if summoner else ""
         raise AccountError(
             "icon_mismatch",
-            f"L'icône du compte n'est pas encore la n°{verification.expected_icon_id}. "
-            "Change-la dans le client puis réessaie (la mise à jour peut prendre une minute).",
+            f"L'icône du compte n'est pas encore la n°{verification.expected_icon_id}{seen}. "
+            "Riot peut mettre une à deux minutes à voir le changement.",
         )
 
     verification.status = VerificationStatus.VERIFIED

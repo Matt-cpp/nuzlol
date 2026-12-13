@@ -27,6 +27,7 @@ from nuzlol.api.schemas import (
     RunSummary,
     RunView,
     StarterIn,
+    SyncView,
 )
 from nuzlol.api.views import correction_view, run_summaries, run_view
 from nuzlol.db.base import utcnow
@@ -44,7 +45,8 @@ from nuzlol.domain.invites import create_invite
 from nuzlol.domain.stats import MemberStats, run_stats
 from nuzlol.engine import Ruleset
 from nuzlol.engine.events import GameFinished, StarterChosen
-from nuzlol.realtime import run_event_stream
+from nuzlol.realtime import RedisPublisher, run_event_stream
+from nuzlol.worker.tracker import Tracker
 
 router = APIRouter(prefix="/api/runs", tags=["runs"])
 
@@ -131,6 +133,43 @@ async def live(membership: MemberDep, container: ContainerDep) -> StreamingRespo
         run_event_stream(container.redis, run_id, still_allowed),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+SYNC_COOLDOWN_SECONDS = 15
+
+
+@router.post("/{run_id}/sync")
+async def sync(membership: MemberDep, container: ContainerDep) -> SyncView:
+    """Synchronisation immédiate des parties des membres qui jouent pour cette run, sans
+    attendre le worker : fin de partie, parties manquées, résultats publiés par Riot."""
+    run_id = membership.run.id
+    if container.redis is not None:
+        free = await container.redis.set(f"sync:{run_id}", "1", nx=True, ex=SYNC_COOLDOWN_SECONDS)
+        if not free:
+            raise ApiError(
+                429,
+                "sync_cooldown",
+                "Synchronisation déjà en cours, réessaie dans quelques secondes",
+            )
+    publisher = RedisPublisher(container.redis) if container.redis is not None else None
+    tracker = Tracker(
+        container.sessions, container.riot, container.runs, publisher=publisher, interactive=True
+    )
+    accounts = await tracker.tracked_accounts(run_id)
+    if not accounts:
+        raise ApiError(
+            409,
+            "nothing_to_sync",
+            "Aucun compte à synchroniser : il faut un compte Riot lié et cette run comme run "
+            "active, pendant qu'elle est en cours",
+        )
+    reports = [await tracker.sync(account) for account in accounts]
+    return SyncView(
+        accounts=len(reports),
+        in_game=sum(r.in_game for r in reports),
+        processed=sum(r.processed for r in reports),
+        waiting=sum(r.waiting for r in reports),
     )
 
 
