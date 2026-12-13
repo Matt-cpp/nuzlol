@@ -20,6 +20,11 @@ class RiotAuthError(RiotError):
     """401/403 : clé absente, invalide ou expirée (une clé de dev expire après 24 h)."""
 
 
+class RiotForbidden(RiotError):
+    """403 sur une ressource précise alors que la clé fonctionne : Riot refuse de servir
+    certains matchs (match-v5 et sa timeline). Réessayer ne sert à rien."""
+
+
 class RiotUnavailable(RiotError):
     """Erreurs serveur ou 429 répétés malgré les nouvelles tentatives."""
 
@@ -192,8 +197,14 @@ class RiotClient:
                 return response.json()
             if status == 404:
                 return None
-            if status in (401, 403):
-                raise RiotAuthError(f"Clé Riot refusée ({status})")
+            if status == 401:
+                raise RiotAuthError(f"Clé Riot refusée ({status}, {method})")
+            if status == 403:
+                # Une clé invalide ou expirée renvoie aussi 403 : on ne conclut à la clé que
+                # si un appel témoin est refusé lui aussi.
+                if await self._key_works(priority, timeout):
+                    raise RiotForbidden(f"Riot refuse cette ressource (403, {method}) : {path}")
+                raise RiotAuthError(f"Clé Riot refusée ({status}, {method})")
             if status == 429:
                 retry_after = _float(response.headers.get("Retry-After"), 1.0)
                 limit_type = response.headers.get("X-Rate-Limit-Type", "")
@@ -209,6 +220,30 @@ class RiotClient:
                 continue
             raise RiotError(f"Réponse Riot inattendue : {status}")
         raise RiotUnavailable(f"API Riot indisponible ({method})")
+
+    async def _key_works(self, priority: Priority, timeout: float | None) -> bool:
+        """Appel témoin (état de la plateforme) : True si Riot accepte la clé, False s'il la
+        refuse. Sans réponse nette (réseau, 429, 5xx), RiotUnavailable : on réessaiera."""
+        method = "status-v4.platform-data"
+        await self._limiter.acquire(self.platform, method, priority, timeout=timeout)
+        try:
+            response = await self._http.get(
+                f"https://{self.platform}.api.riotgames.com/lol/status/v4/platform-data",
+                headers={"X-Riot-Token": self._api_key},
+            )
+        except httpx.TransportError as exc:
+            raise RiotUnavailable(f"API Riot indisponible ({method})") from exc
+        await self._limiter.update_limits(
+            self.platform,
+            method,
+            response.headers.get("X-App-Rate-Limit"),
+            response.headers.get("X-Method-Rate-Limit"),
+        )
+        if response.status_code == 200:
+            return True
+        if response.status_code in (401, 403):
+            return False
+        raise RiotUnavailable(f"API Riot indisponible ({method} : {response.status_code})")
 
 
 def _float(value: str | None, default: float) -> float:

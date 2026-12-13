@@ -8,6 +8,7 @@ from nuzlol.riot.client import (
     ActiveGame,
     RiotAuthError,
     RiotClient,
+    RiotForbidden,
     RiotUnavailable,
 )
 from nuzlol.riot.ratelimit import Priority
@@ -92,11 +93,33 @@ async def test_active_game_parsing(client: RiotClient, mock: respx.Router) -> No
     assert (game.match_id, game.queue_id, game.champion_of("p1")) == ("EUW1_7123", 420, 157)
 
 
-@pytest.mark.parametrize("status", [401, 403])
-async def test_rejected_key(client: RiotClient, mock: respx.Router, status: int) -> None:
-    mock.get(f"{EUW}/lol/summoner/v4/summoners/by-puuid/p1").respond(status)
+STATUS = f"{EUW}/lol/status/v4/platform-data"
+
+
+async def test_unauthorized_key(client: RiotClient, mock: respx.Router) -> None:
+    mock.get(f"{EUW}/lol/summoner/v4/summoners/by-puuid/p1").respond(401)
     with pytest.raises(RiotAuthError):
         await client.summoner_by_puuid("p1")
+
+
+async def test_forbidden_everywhere_means_rejected_key(
+    client: RiotClient, mock: respx.Router
+) -> None:
+    mock.get(f"{EUW}/lol/summoner/v4/summoners/by-puuid/p1").respond(403)
+    mock.get(STATUS).respond(403)
+    with pytest.raises(RiotAuthError):
+        await client.summoner_by_puuid("p1")
+
+
+async def test_forbidden_resource_with_a_working_key(
+    client: RiotClient, mock: respx.Router
+) -> None:
+    """Riot renvoie 403 pour certains matchs précis : la clé n'y est pour rien."""
+    mock.get(f"{EUROPE}/lol/match/v5/matches/EUW1_1").respond(403)
+    mock.get(STATUS).respond(200, json={})
+    with pytest.raises(RiotForbidden) as info:
+        await client.match("EUW1_1")
+    assert not isinstance(info.value, RiotAuthError)
 
 
 async def test_missing_key_fails_without_calling_riot() -> None:

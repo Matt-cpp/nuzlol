@@ -75,11 +75,9 @@ class Worker:
             if self.clock() >= self.paused_until:
                 try:
                     await tick()  # type: ignore[misc]
-                except RiotAuthError:
+                except RiotAuthError as exc:
                     self.paused_until = self.clock() + AUTH_PAUSE
-                    log.error(
-                        "Clé Riot refusée : pause de %d s (renouveler RIOT_API_KEY)", AUTH_PAUSE
-                    )
+                    log.error("%s : pause de %d s (renouveler RIOT_API_KEY)", exc, AUTH_PAUSE)
                 except Exception:
                     log.exception("Erreur dans le worker")
             await asyncio.sleep(every)

@@ -41,7 +41,7 @@ from nuzlol.domain.runs import RunService
 from nuzlol.engine import AlreadyProcessed, RuleViolation
 from nuzlol.engine.events import GameCancelled, GameDetected
 from nuzlol.engine.state import RunStatus
-from nuzlol.riot.client import RiotAuthError, RiotClient, RiotError
+from nuzlol.riot.client import RiotAuthError, RiotClient, RiotError, RiotForbidden
 from nuzlol.riot.parsing import MatchParseError, parse_player_game, trim_timeline
 from nuzlol.riot.ratelimit import Priority, RiotRateLimited
 
@@ -339,6 +339,12 @@ class Tracker:
         except RiotAuthError:
             await self._finish(job_id, IngestStatus.PENDING, "riot_key_invalid", retry=False)
             raise
+        except RiotForbidden:
+            # Riot ne servira jamais ce match : abandon immédiat, la partie est annulée.
+            await self._retry_or_fail(
+                job_id, MAX_ATTEMPTS, run.id, user_id, match_id, "riot_forbidden"
+            )
+            return True
         except (RiotError, RiotRateLimited) as exc:
             error = str(exc)
         if match is None or timeline is None:

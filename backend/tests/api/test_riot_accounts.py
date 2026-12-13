@@ -112,6 +112,7 @@ async def test_riot_errors_are_explained(login: Login, riot_mock: respx.Router) 
     assert missing.json()["error"]["code"] == "riot_id_not_found"
 
     riot_mock.get(ACCOUNT_URL).respond(403)
+    riot_mock.get("https://euw1.api.riotgames.com/lol/status/v4/platform-data").respond(403)
     expired_key = await client.post(
         "/api/riot-accounts/verifications", json={"riot_id": "Maître Yi#EUW"}
     )

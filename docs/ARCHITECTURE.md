@@ -70,6 +70,7 @@ api ─┬─ PostgreSQL (source de vérité : run_events + projections)
 - **Synchronisation manuelle** (bouton « Synchroniser » d'une run, `POST /api/runs/{id}/sync`) : pour chaque compte suivi de la run, interrogation spectator, rattrapage, puis traitement immédiat des jobs en attente, en priorité interactive. Un match pas encore publié reste en attente sans consommer les tentatives du worker. Une synchronisation par run toutes les 15 s au plus.
 - **Robustesse** : une erreur sur un compte n'interrompt pas le suivi des autres ; un job interrompu par une erreur inattendue est remis en attente au lieu de rester « en cours ».
 - **Clé refusée** (401/403) : le worker se met en pause 5 min, le job reste en attente et rien n'est perdu. Les jobs interrompus par un arrêt brutal repartent au démarrage.
+- **Match refusé** (403 alors que la clé marche) : Riot refuse de servir certains matchs précis. Après un 403, un appel témoin (`status-v4`) départage : s'il passe, seul le match est en cause, le job échoue aussitôt et la partie est annulée, sans pause du worker ni message « clé invalide ».
 - **Data Dragon** : vérifié toutes les 6 h, la table `champions` (noms en français) n'est mise à jour qu'à un nouveau patch.
 - **Fixtures** : vraies parties EUW anonymisées (`scripts/fetch_fixtures.py`). Les tests recoupent les kills reconstitués depuis la timeline avec les statistiques officielles des 10 joueurs.
 

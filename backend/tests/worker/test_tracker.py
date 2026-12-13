@@ -317,10 +317,39 @@ async def test_expired_key_stops_ingestion_without_losing_the_job(
     mock_history(riot_mock, "ranked_win")
     await tracker.reconcile(account)
     riot_mock.get(f"{EUROPE}/lol/match/v5/matches/{match_id('ranked_win')}").respond(403)
+    riot_mock.get(f"{EUW}/lol/status/v4/platform-data").respond(403)
     with pytest.raises(RiotAuthError):
         await tracker.process_due()
     (job,) = await rows(sessions, IngestJob)
     assert (job.status, job.attempts) == (IngestStatus.PENDING, 0)
+
+
+async def test_match_forbidden_by_riot_is_dropped_without_pausing(
+    sessions: Sessions,
+    service: RunService,
+    make_user: MakeUser,
+    slow_tracker: Tracker,
+    riot_mock: respx.Router,
+) -> None:
+    """Riot refuse (403) un match précis alors que la clé marche : le job échoue tout de
+    suite, la partie est annulée, et la synchronisation ne signale pas une clé invalide."""
+    account = await setup_player(sessions, service, make_user, "ranked_win")
+    mock_live(riot_mock, "ranked_win")
+    await slow_tracker.poll(account)
+    mock_offline(riot_mock, "ranked_win")
+    mock_history(riot_mock, "ranked_win")
+    riot_mock.get(f"{EUROPE}/lol/match/v5/matches/{match_id('ranked_win')}").respond(403)
+    riot_mock.get(f"{EUW}/lol/status/v4/platform-data").respond(200, json={})
+
+    report = await slow_tracker.sync(account)
+
+    assert (report.processed, report.waiting) == (1, 0)
+    (job,) = await rows(sessions, IngestJob)
+    assert (job.status, job.last_error) == (IngestStatus.FAILED, "riot_forbidden")
+    (game,) = await rows(sessions, RunGame)
+    assert game.status == "cancelled"
+    state, _ = await service.load(account.run_id)
+    assert state.members[str(account.user_id)].pending == {}
 
 
 async def test_reconciled_games_are_processed_oldest_first(
