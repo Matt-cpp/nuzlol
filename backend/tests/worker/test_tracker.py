@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import AsyncIterator
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
@@ -26,6 +26,7 @@ from nuzlol.db.models import (
     RunGame,
     User,
 )
+from nuzlol.domain.pauses import pause, resume
 from nuzlol.domain.runs import RunService
 from nuzlol.engine import RunKind
 from nuzlol.engine.events import StarterChosen
@@ -61,8 +62,9 @@ def match_id(kind: str) -> str:
     return fx.index()[kind]["match_id"]
 
 
-def mock_live(riot_mock: respx.Router, kind: str) -> respx.Route:
-    """Spectator renvoie la partie `kind` en cours pour le joueur suivi."""
+def mock_live(riot_mock: respx.Router, kind: str, start_ms: int = 0) -> respx.Route:
+    """Spectator renvoie la partie `kind` en cours pour le joueur suivi. `start_ms` : début de
+    la partie (0, comme pendant l'écran de chargement : inconnu)."""
     info = fx.match(kind)["info"]
     return riot_mock.get(
         f"{EUW}/lol/spectator/v5/active-games/by-summoner/{fx.player(kind)}"
@@ -72,6 +74,7 @@ def mock_live(riot_mock: respx.Router, kind: str) -> respx.Route:
             "gameId": int(match_id(kind).split("_")[1]),
             "platformId": "EUW1",
             "gameQueueConfigId": info["queueId"],
+            "gameStartTime": start_ms,
             "participants": [
                 {"puuid": p["puuid"], "championId": p["championId"], "teamId": p["teamId"]}
                 for p in info["participants"]
@@ -526,3 +529,115 @@ async def test_anonymized_player_game_end_is_still_detected(
     assert await tracker.process_due() == 1
     (game,) = await rows(sessions, RunGame)
     assert (game.status, game.win, game.live) == ("valid", True, False)
+
+
+# --- Pause ------------------------------------------------------------------------------------
+
+
+def game_start(kind: str) -> datetime:
+    return parse_player_game(fx.match(kind), fx.timeline(kind), fx.player(kind)).started_at
+
+
+async def add_pause(
+    sessions: Sessions, account: TrackedAccount, start: datetime, end: datetime | None = None
+) -> None:
+    async with sessions.begin() as s:
+        run = await s.get(Run, account.run_id)
+        assert run is not None
+        await pause(s, run, account.user_id, start)
+        if end is not None:
+            await resume(s, run, account.user_id, end)
+
+
+async def test_game_started_during_a_pause_is_not_counted(
+    sessions: Sessions,
+    service: RunService,
+    make_user: MakeUser,
+    tracker: Tracker,
+    riot_mock: respx.Router,
+) -> None:
+    account = await setup_player(sessions, service, make_user, "ranked_win")
+    start = game_start("ranked_win")
+    await add_pause(sessions, account, start - timedelta(minutes=1), start + timedelta(hours=2))
+    mock_history(riot_mock, "ranked_win")
+    mock_match(riot_mock, "ranked_win")
+    await tracker.reconcile(account)
+    await tracker.process_due()
+    assert await rows(sessions, RunGame) == []
+    (job,) = await rows(sessions, IngestJob)
+    assert (job.status, job.last_error) == (IngestStatus.DONE, "paused")
+
+
+async def test_game_started_before_the_pause_counts(
+    sessions: Sessions,
+    service: RunService,
+    make_user: MakeUser,
+    tracker: Tracker,
+    riot_mock: respx.Router,
+) -> None:
+    account = await setup_player(sessions, service, make_user, "ranked_win")
+    await add_pause(sessions, account, game_start("ranked_win") + timedelta(minutes=1))
+    mock_history(riot_mock, "ranked_win")
+    mock_match(riot_mock, "ranked_win")
+    await tracker.reconcile(account)
+    await tracker.process_due()
+    (game,) = await rows(sessions, RunGame)
+    assert game.status == "valid"
+
+
+async def test_new_game_is_not_detected_while_paused(
+    sessions: Sessions,
+    service: RunService,
+    make_user: MakeUser,
+    tracker: Tracker,
+    riot_mock: respx.Router,
+) -> None:
+    account = await setup_player(sessions, service, make_user, "ranked_win")
+    await add_pause(sessions, account, utcnow() - timedelta(minutes=1))
+    events_before = len(await rows(sessions, RunEvent))
+    mock_live(riot_mock, "ranked_win")
+    assert await tracker.poll(account) is True
+    assert await rows(sessions, LiveGame) == []
+    assert len(await rows(sessions, RunEvent)) == events_before
+
+
+async def test_game_started_during_pause_still_running_after_resume_is_not_detected(
+    sessions: Sessions,
+    service: RunService,
+    make_user: MakeUser,
+    tracker: Tracker,
+    riot_mock: respx.Router,
+) -> None:
+    account = await setup_player(sessions, service, make_user, "ranked_win")
+    start = game_start("ranked_win")
+    await add_pause(sessions, account, start - timedelta(minutes=1), start + timedelta(minutes=1))
+    events_before = len(await rows(sessions, RunEvent))
+    mock_live(riot_mock, "ranked_win", start_ms=int(start.timestamp() * 1000))
+    assert await tracker.poll(account) is True
+    assert await rows(sessions, LiveGame) == []
+    assert len(await rows(sessions, RunEvent)) == events_before
+
+
+async def test_pending_game_found_inside_a_pause_is_cancelled(
+    sessions: Sessions,
+    service: RunService,
+    make_user: MakeUser,
+    tracker: Tracker,
+    riot_mock: respx.Router,
+) -> None:
+    """Partie déjà détectée dont le début tombe finalement dans une pause : annulée, pour ne
+    pas rester en attente (elle fausserait le rang des parties suivantes)."""
+    account = await setup_player(sessions, service, make_user, "ranked_win")
+    mock_live(riot_mock, "ranked_win")
+    assert await tracker.poll(account) is True
+    start = game_start("ranked_win")
+    await add_pause(sessions, account, start - timedelta(minutes=1), start + timedelta(minutes=1))
+
+    mock_offline(riot_mock, "ranked_win")
+    mock_match(riot_mock, "ranked_win")
+    assert await tracker.poll(account) is False
+    assert await tracker.process_due() == 1
+    (game,) = await rows(sessions, RunGame)
+    assert (game.status, game.reason) == ("cancelled", "paused")
+    state, _ = await service.load(account.run_id)
+    assert state.members[str(account.user_id)].pending == {}

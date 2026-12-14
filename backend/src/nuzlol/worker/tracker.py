@@ -10,6 +10,8 @@ La boucle qui les cadence est dans `worker.loop`.
 - `ingest` : récupère match et timeline (mis en cache, un match terminé ne change plus),
   en déduit le résultat et les kills, puis soumet `GameFinished`. Idempotent : un même match
   n'est appliqué qu'une fois (contrainte unique du job + `AlreadyProcessed` du moteur).
+- Pause : une partie commencée pendant une pause du joueur (`domain.pauses`) n'est ni
+  détectée ni comptée. Une partie déjà détectée qui s'avère commencée en pause est annulée.
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ import logging
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol, cast
 
 from sqlalchemy import select, update
@@ -37,11 +39,12 @@ from nuzlol.db.models import (
     RunMember,
     User,
 )
+from nuzlol.domain.pauses import paused_at
 from nuzlol.domain.runs import RunService
 from nuzlol.engine import AlreadyProcessed, RuleViolation
 from nuzlol.engine.events import GameCancelled, GameDetected
 from nuzlol.engine.state import RunStatus
-from nuzlol.riot.client import RiotAuthError, RiotClient, RiotError, RiotForbidden
+from nuzlol.riot.client import ActiveGame, RiotAuthError, RiotClient, RiotError, RiotForbidden
 from nuzlol.riot.parsing import MatchParseError, parse_player_game, trim_timeline
 from nuzlol.riot.ratelimit import Priority, RiotRateLimited
 
@@ -53,6 +56,13 @@ FIRST_INGEST_DELAY = timedelta(seconds=15)
 MAX_ATTEMPTS = 12  # ≈ 2 h 30 de tentatives au total
 RECONCILE_LOOKBACK = timedelta(days=2)
 UNKNOWN_CHAMPION = 0  # `LiveGame.champion_key` quand spectator masque le joueur
+
+
+def _spectator_start(game: ActiveGame, now: datetime) -> datetime:
+    """Début de la partie selon spectator ; `now` tant qu'il est inconnu (écran de chargement)."""
+    if game.game_start_time > 0:
+        return datetime.fromtimestamp(game.game_start_time / 1000, UTC)
+    return now
 
 
 def retry_delay(attempts: int) -> timedelta:
@@ -154,6 +164,10 @@ class Tracker:
                     if existing.ended_at is not None and existing.run_id is not None:
                         presence_changed.add(existing.run_id)
                     existing.ended_at = None  # spectator a « clignoté » : même partie
+                elif await paused_at(
+                    session, account.run_id, account.user_id, _spectator_start(game, now)
+                ):
+                    pass  # commencée pendant une pause : ni suivie ni comptée
                 else:
                     # Joueur anonymisé par spectator (PUUID absent) : on suit quand même la
                     # partie pour voir sa fin ; son type sera déterminé à l'ingestion.
@@ -168,13 +182,13 @@ class Tracker:
                         )
                     )
                     presence_changed.add(account.run_id)
-                if existing is None and champion is not None:
-                    detected = GameDetected(
-                        member_id=str(account.user_id),
-                        match_id=current,
-                        champion=champion,
-                        queue_id=game.queue_id,
-                    )
+                    if champion is not None:
+                        detected = GameDetected(
+                            member_id=str(account.user_id),
+                            match_id=current,
+                            champion=champion,
+                            queue_id=game.queue_id,
+                        )
         if detected is not None:
             try:
                 await self._runs.submit(account.run_id, detected, occurred_at=now)
@@ -361,6 +375,12 @@ class Tracker:
         if run.started_at is not None and game.started_at < run.started_at:
             await self._finish(job_id, IngestStatus.DONE, "before_run")
             return True
+        async with self._sessions() as session:
+            paused = await paused_at(session, run.id, user_id, game.started_at)
+        if paused:
+            await self._cancel_pending(run.id, user_id, match_id, "paused")
+            await self._finish(job_id, IngestStatus.DONE, "paused")
+            return True
         try:
             await self._runs.submit(run.id, game.to_event(str(user_id)), occurred_at=game.ended_at)
             outcome = None
@@ -417,15 +437,18 @@ class Tracker:
             await self._finish(job_id, IngestStatus.PENDING, error, retry=True)
             return
         await self._finish(job_id, IngestStatus.FAILED, error)
+        await self._cancel_pending(run_id, user_id, match_id, "match_not_found")
+
+    async def _cancel_pending(
+        self, run_id: uuid.UUID, user_id: uuid.UUID, match_id: str, reason: str
+    ) -> None:
+        """Annule la partie si elle est en attente dans le moteur (détectée, jamais comptée)."""
         state, _ = await self._runs.load(run_id)
         member = state.members.get(str(user_id))
         if member is not None and match_id in member.pending:
             with contextlib.suppress(RuleViolation):
                 await self._runs.submit(
-                    run_id,
-                    GameCancelled(
-                        member_id=str(user_id), match_id=match_id, reason="match_not_found"
-                    ),
+                    run_id, GameCancelled(member_id=str(user_id), match_id=match_id, reason=reason)
                 )
 
     async def _finish(
