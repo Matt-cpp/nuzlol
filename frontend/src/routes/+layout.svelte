@@ -46,9 +46,9 @@
 
 <header class="topbar">
 	<div class="bar">
-		<a class="brand" href="/" aria-label="Nuzlocke LoL, accueil">
-			<img src="/favicon.svg" alt="" width="24" height="24" />
-			<span>Nuzlocke <span class="lol">LoL</span></span>
+		<a class="brand" href="/app" aria-label="Nuzlocke LoL, ma run">
+			<svg class="mark" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5" /><circle cx="17.5" cy="6.5" r="4.5" /><circle cx="6.5" cy="17.5" r="4.5" /><rect x="13" y="13" width="9" height="9" rx="1.5" /></svg>
+			<span>Nuzlocke LoL</span>
 		</a>
 		{#if session.me}
 			<nav class="links" aria-label="Navigation principale">
@@ -141,8 +141,9 @@
 		display: flex;
 		align-items: center;
 		gap: var(--space-8);
-		height: 56px;
-		padding: 0 clamp(var(--space-4), 4vw, var(--space-8));
+		height: 72px;
+		width: min(100% - 2 * clamp(var(--space-6), 5.6vw, 80px), var(--vp-wide));
+		margin: 0 auto;
 	}
 
 	.brand {
@@ -152,14 +153,16 @@
 		min-height: var(--hit);
 		color: var(--fg);
 		font-family: var(--font-brand);
-		font-size: var(--text-h3);
-		font-weight: var(--weight-semibold);
+		font-size: 1.25rem;
+		font-weight: var(--weight-regular);
+		letter-spacing: -0.02em;
 		text-decoration: none;
 		white-space: nowrap;
 	}
 
-	.brand .lol {
-		color: var(--accent);
+	.brand .mark {
+		fill: currentColor;
+		flex: none;
 	}
 
 	.links {
@@ -173,8 +176,9 @@
 		display: flex;
 		align-items: center;
 		color: var(--fg-2);
-		font-size: var(--text-secondary);
+		font-size: 0.9375rem;
 		font-weight: var(--weight-medium);
+		text-decoration: none;
 		border-bottom: 2px solid transparent;
 		margin-bottom: -1px;
 		transition:
@@ -229,6 +233,7 @@
 	}
 
 	.mobile a {
+		text-decoration: none;
 		display: flex;
 		align-items: center;
 		min-height: var(--hit);
@@ -256,10 +261,9 @@
 	}
 
 	main {
-		width: 100%;
-		max-width: var(--vp-wide);
+		width: min(100% - 2 * clamp(var(--space-6), 5.6vw, 80px), var(--vp-wide));
 		margin: 0 auto;
-		padding: var(--space-8) clamp(var(--space-4), 4vw, var(--space-8)) var(--space-16);
+		padding: var(--space-12) 0 var(--space-16);
 	}
 
 	.boot {
@@ -323,8 +327,12 @@
 			display: inline-grid;
 		}
 
+		.bar {
+			height: 56px;
+		}
+
 		main {
-			padding-top: var(--space-6);
+			padding-top: var(--space-8);
 		}
 	}
 </style>

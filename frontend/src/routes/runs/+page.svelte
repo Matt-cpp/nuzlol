@@ -28,7 +28,7 @@
 	let draft = $state<Draft>({ name: '', kind: 'solo', rulesetId: '' });
 
 	$effect(() => {
-		if (session.loaded && !session.me) goto('/', { replaceState: true });
+		if (session.loaded && !session.me) location.replace('/');
 		else if (session.me) api.get<RulesetRecord[]>('/rulesets').then((r) => (rulesets = r));
 	});
 

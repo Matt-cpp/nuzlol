@@ -1,35 +1,37 @@
 /*
- * Système visuel de Nuzlocke LoL.
+ * Système visuel de Nuzlocke LoL, commun à la page d'accueil (static/index.html) et à l'application.
  *
- * Règles (skills VectorLab, profil par défaut : sobre, WCAG 2.1 AA) :
- * - surfaces L0 → L3 séparées d'abord par une bordure de 1px, puis un liseré clair en haut ;
- * - 60 % canevas, 30 % surfaces structurelles, 10 % accent : l'or est réservé à l'interactif ;
- * - une seule famille de caractères, 3 graisses (400 / 500 / 600), échelle Major Second ;
- * - espacements sur une grille de 4 / 8 px ; animations : transform et opacity, 100–300 ms.
+ * Tiré au sort avec le skill design-taste-frontend (tasteskill 2.5) :
+ * - palette « Night and sky blue » : fond quasi noir #0a0d14, surface #131824, encre #e9edf3,
+ *   un seul accent bleu bleuet #5ab9fc réservé à l'action (bouton principal, focus, liens, état) ;
+ * - Outfit pour le texte et les titres (400 et 500 seulement), DM Mono pour les chiffres ;
+ * - rayons « round » : 10 (contrôles), 16 (panneaux), 24 (cartes) ; boutons en pilule, look tonal ;
+ * - interactions : un bouton monte de 1 px au survol et s'enfonce au clic, un lien dessine son
+ *   soulignement ; transform, opacity et couleurs uniquement, 90 à 240 ms.
  */
 
 :root {
-	/* Surfaces */
-	--surface-0: #0b0f17;
-	--surface-1: #121826;
-	--surface-2: #182032;
-	--surface-3: #1c2539;
-	--surface-sunken: #080b12;
-	--fg: #e7ebf3;
-	--fg-2: #a6b0c3;
-	--fg-3: #8590a6;
-	--border-1: color-mix(in srgb, var(--fg) 10%, transparent);
+	/* Surfaces : le fond et la surface de la page d'accueil, deux paliers au-dessus */
+	--surface-0: #0a0d14;
+	--surface-1: #131824;
+	--surface-2: #1a2030;
+	--surface-3: #212839;
+	--surface-sunken: #070a10;
+	--fg: #e9edf3;
+	--fg-2: #b4bccb;
+	--fg-3: #8891a1;
+	--border-1: color-mix(in srgb, var(--fg) 9%, transparent);
 	--border-2: color-mix(in srgb, var(--fg) 14%, transparent);
 	--border-input: color-mix(in srgb, var(--fg) 20%, transparent);
-	--edge: inset 0 1px 0 rgb(255 255 255 / 0.05);
+	--edge: inset 0 1px 0 rgb(255 255 255 / 0.04);
 	--shadow-2: 0 4px 12px rgb(0 0 0 / 0.35);
-	--shadow-3: 0 8px 24px rgb(0 0 0 / 0.45);
+	--shadow-3: 0 12px 32px -8px rgb(0 0 0 / 0.55);
 	--scrim: rgb(0 0 0 / 0.6);
 
-	/* Accent unique (interactif) et couleurs sémantiques */
-	--accent: #d6a84a;
-	--accent-hover: #e2b65c;
-	--accent-fg: #1a1306;
+	/* Accent unique (l'action) et couleurs sémantiques */
+	--accent: #5ab9fc;
+	--accent-hover: color-mix(in oklab, #5ab9fc 86%, #e9edf3);
+	--accent-fg: #0a0d14;
 	--accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
 	--success: #5cc97d;
 	--danger: #f07a76;
@@ -37,19 +39,19 @@
 	--capture: #4fc3b0;
 
 	/* Typographie */
-	--font: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-	--font-brand: 'Beaufort for LOL', 'Cinzel', Georgia, serif;
-	--font-mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
-	--text-meta: 0.75rem;
+	--font: 'Outfit', system-ui, -apple-system, 'Segoe UI', sans-serif;
+	--font-brand: 'Outfit', system-ui, sans-serif;
+	--font-mono: 'DM Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+	--text-meta: 0.8125rem;
 	--text-secondary: 0.875rem;
 	--text-body: 1rem;
 	--text-h3: 1.125rem;
-	--text-h2: 1.266rem;
-	--text-h1: 1.602rem;
+	--text-h2: 1.375rem;
+	--text-h1: 2rem;
 	--weight-regular: 400;
 	--weight-medium: 500;
-	--weight-semibold: 600;
-	--leading-tight: 1.2;
+	--weight-semibold: 500;
+	--leading-tight: 1.15;
 	--leading-body: 1.55;
 	--leading-meta: 1.4;
 
@@ -62,9 +64,11 @@
 	--space-8: 32px;
 	--space-12: 48px;
 	--space-16: 64px;
-	--prose: 68ch;
-	--radius: 8px;
-	--radius-small: 6px;
+	--prose: 62ch;
+	--radius: 16px;
+	--radius-small: 10px;
+	--radius-card: 24px;
+	--radius-pill: 999px;
 
 	/* Écrans */
 	--vp-narrow: 375px;
@@ -73,11 +77,11 @@
 	--hit: 44px;
 
 	/* Mouvement */
-	--motion-100: 100ms;
+	--motion-100: 90ms;
 	--motion-150: 150ms;
 	--motion-200: 200ms;
-	--motion-300: 300ms;
-	--ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+	--motion-300: 240ms;
+	--ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
 	--ease-in: cubic-bezier(0.7, 0, 0.84, 0);
 
 	/* Couches */
@@ -110,30 +114,36 @@ body {
 
 a {
 	color: var(--accent);
-	text-decoration: none;
+	text-decoration: underline;
+	text-decoration-color: transparent;
+	text-underline-offset: 4px;
+	text-decoration-thickness: 1px;
+	transition: text-decoration-color var(--motion-150) var(--ease-out);
 }
 
 a:hover {
-	text-decoration: underline;
-	text-underline-offset: 3px;
+	text-decoration-color: currentColor;
 }
 
 h1,
 h2,
 h3,
 h4 {
-	font-weight: var(--weight-semibold);
+	font-weight: var(--weight-medium);
 	line-height: var(--leading-tight);
 	margin: 0;
 }
 
 h1 {
 	font-size: var(--text-h1);
-	letter-spacing: -0.01em;
+	font-weight: var(--weight-regular);
+	letter-spacing: -0.03em;
 }
 
 h2 {
 	font-size: var(--text-h2);
+	font-weight: var(--weight-regular);
+	letter-spacing: -0.02em;
 }
 
 h3 {
@@ -274,7 +284,7 @@ button {
 .panel {
 	background: var(--surface-1);
 	border: 1px solid var(--border-1);
-	border-radius: var(--radius);
+	border-radius: var(--radius-card);
 	box-shadow: var(--edge);
 	padding: var(--space-6);
 }
@@ -315,35 +325,46 @@ button {
 	align-items: center;
 	justify-content: center;
 	gap: var(--space-2);
-	min-height: 40px;
-	padding: 0 var(--space-4);
-	border-radius: var(--radius-small);
-	border: 1px solid var(--border-input);
+	min-height: var(--hit);
+	padding: 0 var(--space-6);
+	border-radius: var(--radius-pill);
+	border: 1px solid transparent;
 	background: var(--surface-2);
 	color: var(--fg);
-	font-size: var(--text-secondary);
+	font-size: var(--text-body);
 	font-weight: var(--weight-medium);
 	line-height: 1.2;
 	text-decoration: none;
 	white-space: nowrap;
 	transition:
-		border-color var(--motion-150) ease,
-		background-color var(--motion-150) ease,
-		color var(--motion-150) ease;
+		transform var(--motion-150) var(--ease-out),
+		border-color var(--motion-150) var(--ease-out),
+		background-color var(--motion-150) var(--ease-out),
+		color var(--motion-150) var(--ease-out);
 }
 
 .btn:hover:not(:disabled) {
-	border-color: color-mix(in srgb, var(--fg) 34%, transparent);
+	background: color-mix(in oklab, var(--surface-2) 86%, var(--fg));
 	text-decoration: none;
+	transform: translateY(-1px);
 }
 
 .btn:active:not(:disabled) {
-	transform: translateY(1px);
+	transform: translateY(1px) scale(0.985);
+	transition-duration: var(--motion-100);
 }
 
 .btn:disabled {
 	opacity: 0.55;
 	cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.btn,
+	.btn:hover:not(:disabled),
+	.btn:active:not(:disabled) {
+		transform: none;
+	}
 }
 
 .btn.primary {
@@ -355,6 +376,7 @@ button {
 .btn.primary:hover:not(:disabled) {
 	background: var(--accent-hover);
 	border-color: var(--accent-hover);
+	color: var(--accent-fg);
 }
 
 .btn.ghost {
@@ -391,8 +413,9 @@ button {
 }
 
 .btn.small {
-	min-height: 32px;
-	padding: 0 var(--space-3);
+	min-height: 36px;
+	padding: 0 var(--space-4);
+	font-size: var(--text-secondary);
 }
 
 /* Indicateur d'attente sur le bouton qui a déclenché l'action. */

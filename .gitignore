@@ -28,3 +28,6 @@ Thumbs.db
 
 # Sauvegardes PostgreSQL (compose.yaml)
 backups/
+
+# Vérifications du skill design-taste-frontend (captures, profils Chrome, état du gate)
+.taste-skill/

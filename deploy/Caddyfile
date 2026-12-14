@@ -26,11 +26,13 @@
 
 	handle {
 		root * /srv
-		# Fichiers versionnés par Vite : cache long. Le reste (index.html) : jamais en cache.
+		# Fichiers versionnés par Vite : cache long. Le reste (pages HTML) : jamais en cache.
 		@immutable path /_app/immutable/*
 		header @immutable Cache-Control "public, max-age=31536000, immutable"
 		header ?Cache-Control "no-cache"
-		try_files {path} /index.html
+		# « / » sert la page d'accueil statique (index.html) ; toute autre route inconnue
+		# retombe sur l'application monopage (200.html).
+		try_files {path} {path}/ /200.html
 		file_server
 	}
 }

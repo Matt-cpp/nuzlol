@@ -83,7 +83,7 @@ api ─┬─ PostgreSQL (source de vérité : run_events + projections)
 
 ### Front (`frontend/`, SvelteKit 3 en SPA, Svelte 5)
 
-Pages : accueil et connexion (avec choix de la run active à l'arrivée s'il y en a plusieurs), mes runs, tableau de bord d'une run (avec statistiques), corrections (owner), invitation, mes règles et éditeur, profil (comptes Riot, records, champions non possédés). L'éditeur de règles est généré depuis le JSON Schema : une règle ajoutée côté serveur y apparaît sans toucher au front. Le front est servi en fichiers statiques sur la même origine que l'API (proxy Vite en développement, reverse proxy en production).
+Pages : accueil (`static/index.html`, page statique servie sur `/` : présentation et connexion Discord ; un joueur déjà connecté est envoyé sur `/app`), `/app` (choix de la run active à l'arrivée s'il y en a plusieurs, connexion de développement), mes runs, tableau de bord d'une run (avec statistiques), corrections (owner), invitation, mes règles et éditeur, profil (comptes Riot, records, champions non possédés). L'éditeur de règles est généré depuis le JSON Schema : une règle ajoutée côté serveur y apparaît sans toucher au front. Le front est servi en fichiers statiques sur la même origine que l'API (proxy Vite en développement, reverse proxy en production). Les autres routes retombent sur le fallback de la SPA (`200.html`). La page d'accueil charge le kit du skill design-taste-frontend (`static/assets/` : système, mouvements, effet de fond, diagramme, icônes) ; l'application en reprend les jetons dans `src/app.css` (palette, Outfit et DM Mono, rayons, boutons).
 
 ### API (`backend/src/nuzlol/api`)
 

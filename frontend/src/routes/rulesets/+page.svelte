@@ -17,7 +17,7 @@
 	let searchInput: HTMLInputElement;
 
 	$effect(() => {
-		if (session.loaded && !session.me) goto('/', { replaceState: true });
+		if (session.loaded && !session.me) location.replace('/');
 		else if (session.me) load();
 	});
 

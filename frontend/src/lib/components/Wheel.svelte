@@ -65,7 +65,7 @@
 						</clipPath>
 					{/each}
 				</defs>
-				<circle cx={C} cy={C} r={R + 6} fill="#0b0f17" stroke="#d6a84a" stroke-width="3" />
+				<circle cx={C} cy={C} r={R + 6} fill="#0a0d14" stroke="#5ab9fc" stroke-width="3" />
 				{#each segs as seg, i (seg.key)}
 					{@const [lx, ly] = labelPosition(C, C, R, seg)}
 					<path d={sectorPath(C, C, R, seg.start, seg.end)} fill={COLORS[i % COLORS.length]} stroke="#0b0f17" stroke-width="2" />
@@ -81,7 +81,7 @@
 						/>
 					{/if}
 				{/each}
-				<circle cx={C} cy={C} r="22" fill="#121927" stroke="#d6a84a" stroke-width="3" />
+				<circle cx={C} cy={C} r="22" fill="#131824" stroke="#5ab9fc" stroke-width="3" />
 			</svg>
 		</div>
 

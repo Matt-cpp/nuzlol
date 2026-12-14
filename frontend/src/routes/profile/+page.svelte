@@ -1,6 +1,5 @@
 <!-- Pattern 2 — Détail : le profil du joueur (comptes Riot, records, champions non possédés). -->
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { ApiError, api, errorMessage } from '#lib/api.ts';
 	import Icon from '#lib/components/Icon.svelte';
 	import Tabs from '#lib/components/Tabs.svelte';
@@ -21,7 +20,7 @@
 	});
 
 	$effect(() => {
-		if (session.loaded && !session.me) goto('/', { replaceState: true });
+		if (session.loaded && !session.me) location.replace('/');
 	});
 
 	$effect(() => {

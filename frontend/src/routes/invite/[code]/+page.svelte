@@ -39,7 +39,7 @@
 		{#if !session.me}
 			<h1>Rejoindre une run</h1>
 			<p class="muted">Connecte-toi pour rejoindre cette run, puis rouvre ce lien d'invitation.</p>
-			<a class="btn primary" href="/">Se connecter</a>
+			<a class="btn primary" href="/" data-sveltekit-reload>Se connecter</a>
 		{:else if error}
 			<h1>Invitation inutilisable</h1>
 			<p class="muted">{error} Demande un nouveau lien à l'owner de la run.</p>
