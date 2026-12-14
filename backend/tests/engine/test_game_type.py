@@ -151,6 +151,34 @@ def test_cancelled_game_frees_its_slot() -> None:
     assert next_game(h.state, h.rules, "alice").ordinal == 1
 
 
+def test_off_roster_game_in_progress_does_not_move_the_countdown() -> None:
+    h = Harness()
+    h.setup()
+    starter = h.starter()
+    outsider = 40 if starter != 40 else 39
+    before = next_game(h.state, h.rules, "alice")
+    h.detect("alice", outsider)  # hors roster, en attente
+    after = next_game(h.state, h.rules, "alice")
+    assert (after.ordinal, after.games_until_capture) == (
+        before.ordinal,
+        before.games_until_capture,
+    )
+
+
+def test_off_roster_pending_game_does_not_take_a_rank() -> None:
+    """Partie hors roster pas encore traitée, puis partie valide : la seconde garde son rang."""
+    h = Harness()
+    h.setup()
+    starter = h.starter()
+    outsider = 40 if starter != 40 else 39
+    off_roster, _ = h.detect("alice", outsider)
+    valid, effects = h.detect("alice", starter)
+    assert one(effects, GameTypeDetermined).ordinal == 1
+    h.finish("alice", outsider, win=True, match_id=off_roster)
+    h.finish("alice", starter, win=True, match_id=valid)
+    assert h.state.counters["team"] == 1
+
+
 def test_next_game_info() -> None:
     h = Harness()
     h.setup()

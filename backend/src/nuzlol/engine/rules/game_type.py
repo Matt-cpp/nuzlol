@@ -67,10 +67,13 @@ def next_ordinal(cfg: GameTypeConfig, state: RunState, member: MemberState) -> i
     """Rang de la prochaine partie du membre.
 
     Une partie déjà en attente pour ce même membre (terminée mais pas encore traitée) est
-    supposée valide : la partie suivante prend le rang d'après.
+    supposée valide : la partie suivante prend le rang d'après. Sauf si elle est jouée avec
+    un champion hors roster ou mort : elle sera invalide, elle ne prend donc pas de rang.
     """
     base = state.counters.get(scope_key(cfg, member.member_id), 0)
-    own_pending = max((p.ordinal for p in member.pending.values()), default=0)
+    own_pending = max(
+        (p.ordinal for p in member.pending.values() if member.is_alive(p.champion)), default=0
+    )
     return max(base, own_pending) + 1
 
 
