@@ -216,6 +216,29 @@ class RunMember(Base):
     eliminated: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
+class MemberPause(Base):
+    """Période pendant laquelle un joueur a mis sa participation à une run en pause : les
+    parties qu'il commence pendant cette période ne comptent pas. `ended_at` nul : en cours."""
+
+    __tablename__ = "member_pauses"
+    __table_args__ = (
+        Index("ix_member_pauses_member", "run_id", "user_id"),
+        Index(
+            "uq_member_pauses_open",
+            "run_id",
+            "user_id",
+            unique=True,
+            postgresql_where=text("ended_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
+    run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"))
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    started_at: Mapped[datetime]
+    ended_at: Mapped[datetime | None]
+
+
 class RunInvite(CreatedAtMixin, Base):
     __tablename__ = "run_invites"
 
