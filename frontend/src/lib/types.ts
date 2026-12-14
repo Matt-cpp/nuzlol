@@ -69,6 +69,8 @@ export interface Member {
 	starter_offer: number[] | null;
 	current_game: PendingGame | null;
 	next_game: NextGame | null;
+	/** Début de la pause en cours : les parties commencées pendant la pause ne comptent pas. */
+	paused_since: string | null;
 }
 
 export interface RunView {

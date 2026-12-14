@@ -24,6 +24,8 @@
 			<div class="meta-line">
 				{#if member.eliminated}
 					<span class="status danger">Éliminé</span>
+				{:else if member.paused_since}
+					<span class="status warning">En pause</span>
 				{:else if member.in_game}
 					<span class="status success">En partie</span>
 				{:else}

@@ -136,6 +136,12 @@
 			await session.refresh();
 		}, 'Tes parties comptent maintenant pour cette run');
 
+	// Pause : les parties que le joueur commence pendant une pause ne comptent pas.
+	const canPause = $derived(run?.status === 'active' && !!myMember && !myMember.eliminated);
+	const pause = () => act(() => api.post(`/runs/${runId}/pause`), 'Pause activée : tes parties ne comptent plus');
+	const resume = () =>
+		act(() => api.post(`/runs/${runId}/resume`), 'Pause terminée : tes parties comptent à nouveau');
+
 	// Synchronisation manuelle : au cas où une fin de partie n'aurait pas encore été vue.
 	let syncing = $state(false);
 
@@ -254,6 +260,13 @@
 						{#if !syncing}<Icon name="refresh" />{/if}Synchroniser les parties
 					</button>
 				{/if}
+				{#if canPause}
+					{#if myMember?.paused_since}
+						<button class="btn" onclick={resume} disabled={busy}>Reprendre</button>
+					{:else}
+						<button class="btn" onclick={pause} disabled={busy}>Mettre en pause</button>
+					{/if}
+				{/if}
 				{#if isOwner && run.kind === 'team' && run.status !== 'finished'}
 					<button class="btn" onclick={createInvite}>Inviter des joueurs</button>
 				{/if}
@@ -268,6 +281,16 @@
 				{/if}
 			</div>
 		</header>
+
+		{#if canPause && myMember?.paused_since}
+			<div class="callout warning paused" role="status">
+				<p>
+					<strong>Tu es en pause</strong> depuis le {date(myMember.paused_since)} : les parties que tu lances ne
+					comptent pas pour cette run.
+				</p>
+				<button class="btn small" onclick={resume} disabled={busy}>Reprendre</button>
+			</div>
+		{/if}
 
 		{#if invite}
 			<div class="callout accent invite">
@@ -478,6 +501,10 @@
 		border-radius: var(--radius-small);
 		background: var(--surface-sunken);
 		overflow-wrap: anywhere;
+	}
+
+	.paused p {
+		flex: 1 1 24ch;
 	}
 
 	.ended {
