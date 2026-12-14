@@ -6,7 +6,6 @@
 	import { QUEUES } from '#lib/feed.ts';
 	import type { JsonSchema as Schema, RulesetConfig } from '#lib/types.ts';
 
-
 	let { schema, config = $bindable() }: { schema: Schema; config: RulesetConfig } = $props();
 
 	const ENUM_LABELS: Record<string, string> = {
@@ -57,6 +56,13 @@
 		target[key] = raw.trim() === '' ? null : Number(raw);
 	}
 
+	function range(field: Schema): string {
+		const { minimum: min, maximum: max } = field;
+		if (min !== undefined && max !== undefined) return `Indique une valeur entre ${min} et ${max}.`;
+		if (min !== undefined) return `Indique une valeur d'au moins ${min}.`;
+		return 'Indique une valeur numérique.';
+	}
+
 	function toggleInList(target: Record<string, unknown>, key: string, id: number, on: boolean) {
 		const list = new Set((target[key] as number[] | undefined) ?? []);
 		if (on) list.add(id);
@@ -66,34 +72,37 @@
 </script>
 
 <div class="form">
-	<label class="field wide">
-		<span>Nom</span>
-		<input type="text" bind:value={config.name} maxlength="80" required />
-	</label>
-	<label class="field wide">
-		<span>Description</span>
-		<textarea bind:value={config.description} maxlength="2000" rows="2"></textarea>
-	</label>
+	<section class="group">
+		<div class="field">
+			<label for="ruleset-name">Nom</label>
+			<input id="ruleset-name" type="text" bind:value={config.name} maxlength="80" required />
+			<p class="error">Donne un nom au ruleset pour le retrouver à la création d'une run.</p>
+		</div>
+		<div class="field">
+			<label for="ruleset-description">Description <span class="optional">(facultatif)</span></label>
+			<textarea id="ruleset-description" bind:value={config.description} maxlength="2000" rows="2"></textarea>
+		</div>
+	</section>
 
 	{#each sections as { key, def } (key)}
 		{@const values = section(key)}
-		<fieldset>
+		<fieldset class="group">
 			<legend>{def.title ?? key}</legend>
 			{#each Object.entries(def.properties ?? {}) as [name, field] (name)}
 				{@const kind = kindOf(field)}
 				{@const id = `${key}-${name}`}
-				<div class="field" class:check={kind === 'bool'}>
-					{#if kind === 'bool'}
-						<label class="row">
-							<input
-								{id}
-								type="checkbox"
-								bind:checked={() => Boolean(values[name]), (v) => (values[name] = v)}
-							/>
-							<span>{field.description ?? name}</span>
-						</label>
-					{:else}
-						<label for={id}>{field.description ?? name}</label>
+				{#if kind === 'bool'}
+					<label class="choice">
+						<input {id} type="checkbox" bind:checked={() => Boolean(values[name]), (v) => (values[name] = v)} />
+						<span>{field.description ?? name}</span>
+					</label>
+				{:else}
+					<div class="field">
+						{#if kind === 'int-list'}
+							<span class="label" id={id}>{field.description ?? name}</span>
+						{:else}
+							<label for={id}>{field.description ?? name}{#if kind === 'nullable-int'}<span class="optional">{' (facultatif)'}</span>{/if}</label>
+						{/if}
 						{#if kind === 'enum'}
 							<select {id} bind:value={values[name]}>
 								{#each field.enum ?? [] as option (option)}
@@ -104,43 +113,42 @@
 							<input
 								{id}
 								type="number"
+								required
 								min={field.minimum}
 								max={field.maximum}
 								step={kind === 'number' ? 0.01 : 1}
 								bind:value={() => values[name] as number, (v) => (values[name] = v)}
 							/>
+							<p class="error">{range(field)}</p>
 						{:else if kind === 'nullable-int'}
 							<input
 								{id}
 								type="number"
 								min={bounds(field).minimum}
 								max={bounds(field).maximum}
-								placeholder="vide"
 								value={values[name] ?? ''}
 								oninput={(e) => setNullable(values, name, e.currentTarget.value)}
 							/>
+							<p class="hint">Laisse vide pour la valeur par défaut.</p>
+							<p class="error">{range(bounds(field))}</p>
 						{:else if kind === 'int-list'}
 							<div class="choices" role="group" aria-labelledby={id}>
 								{#each Object.entries(QUEUES) as [queueId, label] (queueId)}
-									<label class="row">
+									<label class="choice">
 										<input
 											type="checkbox"
 											checked={((values[name] as number[] | undefined) ?? []).includes(Number(queueId))}
 											onchange={(e) => toggleInList(values, name, Number(queueId), e.currentTarget.checked)}
 										/>
-										{label} <span class="faint">({queueId})</span>
+										<span>{label} <span class="optional">({queueId})</span></span>
 									</label>
 								{/each}
 							</div>
 						{:else}
-							<input
-								{id}
-								type="text"
-								bind:value={() => String(values[name] ?? ''), (v) => (values[name] = v)}
-							/>
+							<input {id} type="text" bind:value={() => String(values[name] ?? ''), (v) => (values[name] = v)} />
 						{/if}
-					{/if}
-				</div>
+					</div>
+				{/if}
 			{/each}
 		</fieldset>
 	{/each}
@@ -148,55 +156,33 @@
 
 <style>
 	.form {
-		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-		gap: 1rem;
+		display: flex;
+		flex-direction: column;
 	}
 
-	.wide {
-		grid-column: 1 / -1;
+	.group {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-4);
+		padding: var(--space-6) 0;
+		border-top: 1px solid var(--border-1);
 	}
 
-	fieldset {
-		border: 1px solid var(--line);
-		border-radius: var(--radius);
-		padding: 0.8rem 1rem 1rem;
-		display: grid;
-		gap: 0.8rem;
-		align-content: start;
-		background: var(--bg-raised);
+	.group:first-child {
+		border-top: 0;
+		padding-top: 0;
 	}
 
 	legend {
-		font-family: var(--font-title);
-		color: var(--gold-strong);
-		padding: 0 0.4rem;
+		float: left;
+		width: 100%;
+		margin: 0;
+		font-size: var(--text-body);
+		font-weight: var(--weight-semibold);
 	}
 
-	.field {
-		display: flex;
-		flex-direction: column;
-		gap: 0.3rem;
-		font-size: 0.92rem;
-	}
-
-	.field > label:first-child:not(.row) {
-		color: var(--text-dim);
-	}
-
-	.check label {
-		align-items: flex-start;
-		flex-wrap: nowrap;
-	}
-
-	input[type='number'],
-	textarea {
-		padding: 0.5em 0.7em;
-		border-radius: var(--radius-small);
-		border: 1px solid var(--line-strong);
-		background: var(--bg-sunken);
-		font: inherit;
-		color: inherit;
+	legend + * {
+		clear: both;
 	}
 
 	input[type='number'] {
@@ -205,6 +191,7 @@
 
 	.choices {
 		display: grid;
-		gap: 0.25rem;
+		grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+		gap: 0 var(--space-4);
 	}
 </style>

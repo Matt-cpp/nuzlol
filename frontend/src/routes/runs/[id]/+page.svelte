@@ -1,13 +1,16 @@
+<!-- Pattern 2 — Détail : une run, ses joueurs, ses parties, son activité, ses statistiques et ses règles. -->
 <script lang="ts">
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
-	import { ApiError, api, errorMessage } from '#lib/api.ts';
+	import { ApiError, api } from '#lib/api.ts';
 	import ChampionIcon from '#lib/components/ChampionIcon.svelte';
+	import Icon from '#lib/components/Icon.svelte';
+	import Tabs from '#lib/components/Tabs.svelte';
 	import MemberCard from '#lib/components/MemberCard.svelte';
 	import RunStats from '#lib/components/RunStats.svelte';
 	import Wheel from '#lib/components/Wheel.svelte';
 	import { describe, gameOutcome, gameTypeLabel, queueName } from '#lib/feed.ts';
-	import { champions, session, toasts } from '#lib/state.svelte.ts';
+	import { champions, confirmation, session, toasts } from '#lib/state.svelte.ts';
 	import type { Effect, Game, InviteCreated, MemberStats, RunSummary, RunView, SyncResult, WheelSpin } from '#lib/types.ts';
 
 	const runId = $derived(page.params.id ?? '');
@@ -23,6 +26,7 @@
 	let refreshDeferred = false;
 	let invite = $state<InviteCreated | null>(null);
 	let busy = $state(false);
+	let feedLimit = $state(40);
 
 	const me = $derived(session.me?.user.id);
 	const isOwner = $derived(run?.my_role === 'owner');
@@ -58,7 +62,7 @@
 				toasts.push('Run introuvable', 'error');
 				goto('/runs');
 			} else {
-				toasts.push(errorMessage(error), 'error');
+				toasts.error(error);
 			}
 		}
 	}
@@ -117,7 +121,7 @@
 			if (success) toasts.push(success, 'success');
 			await refreshAfterEffects();
 		} catch (error) {
-			toasts.push(errorMessage(error), 'error');
+			toasts.error(error);
 		} finally {
 			busy = false;
 		}
@@ -151,20 +155,26 @@
 			toasts.push(syncMessage(result), result.waiting ? 'info' : 'success');
 			await refreshAfterEffects();
 		} catch (error) {
-			toasts.push(errorMessage(error), 'error');
+			toasts.error(error);
 		} finally {
 			syncing = false;
 		}
 	}
 
 	async function restart() {
-		if (!confirm('Relancer la run ? Une nouvelle run repart du choix du starter, avec les mêmes joueurs et les mêmes règles.')) return;
+		const ok = await confirmation.ask({
+			title: `Relancer « ${run?.name ?? 'la run'} » ?`,
+			body: 'Une nouvelle run repart du choix du starter, avec les mêmes joueurs et les mêmes règles. Celle-ci reste consultable.',
+			confirmLabel: 'Relancer la run',
+			tone: 'primary'
+		});
+		if (!ok) return;
 		try {
 			const next = await api.post<RunSummary>(`/runs/${runId}/restart`);
 			await session.refresh();
 			goto(`/runs/${next.id}`);
 		} catch (error) {
-			toasts.push(errorMessage(error), 'error');
+			toasts.error(error);
 		}
 	}
 
@@ -172,7 +182,7 @@
 		try {
 			invite = await api.post<InviteCreated>(`/runs/${runId}/invites`, {});
 		} catch (error) {
-			toasts.push(errorMessage(error), 'error');
+			toasts.error(error);
 		}
 	}
 
@@ -180,7 +190,7 @@
 
 	async function copyInvite() {
 		await navigator.clipboard.writeText(inviteUrl);
-		toasts.push('Lien copié', 'success');
+		toasts.push('Lien d’invitation copié', 'success');
 	}
 
 	function closeWheel() {
@@ -202,357 +212,462 @@
 		return feed.some((e) => e.type === 'wheel_spun' && e.payload.match_id === game.match_id && e.payload.member_id === game.member_user_id);
 	}
 
+	const STATUS = { lobby: 'En préparation', active: 'En cours', finished: 'Terminée' } as const;
+	const tabs = $derived([
+		{ id: 'joueurs', label: 'Joueurs', count: run?.members.length },
+		{ id: 'parties', label: 'Parties', count: visibleGames.length },
+		{ id: 'activite', label: 'Activité' },
+		{ id: 'stats', label: 'Statistiques' },
+		{ id: 'regles', label: 'Règles' }
+	]);
+	const totalKills = (game: Game) => Object.values(game.kills).reduce((a, b) => a + b, 0);
+
 	const date = (iso: string) =>
 		new Date(iso).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 </script>
 
 {#if run}
-	<header class="head">
-		<div>
-			<h1>{run.name}</h1>
-			<p class="row">
-				<span class="badge">{run.kind === 'solo' ? 'Solo' : `Équipe · ${run.members.length} joueurs`}</span>
-				<span class="badge" class:loss={run.status === 'finished'} class:win={run.status === 'active'}>
-					{{ lobby: 'En préparation', active: 'En cours', finished: 'Terminée' }[run.status]}
-				</span>
-				<span class="badge" title="Ruleset figé au lancement">{run.ruleset.name}</span>
-				<span class="badge live-indicator" class:on={connected} title="Mises à jour en temps réel">
-					{connected ? '● En direct' : '○ Reconnexion…'}
-				</span>
-			</p>
-		</div>
-		<div class="row">
-			{#if run.status !== 'finished' && !isActiveRun}
-				<button class="btn" onclick={makeActive} disabled={busy}>Jouer pour cette run</button>
-			{:else if isActiveRun && run.status !== 'finished'}
-				<span class="badge capture">Run active</span>
-			{/if}
-			{#if isOwner && run.kind === 'team' && run.status !== 'finished'}
-				<button class="btn" onclick={createInvite}>Inviter</button>
-			{/if}
-			{#if isOwner && run.status === 'lobby'}
-				<button class="btn primary" onclick={start} disabled={busy}>Lancer la run</button>
-			{/if}
-			{#if isOwner && run.status === 'finished'}
-				<button class="btn primary" onclick={restart}>Relancer la run</button>
-			{/if}
-			{#if run.status === 'active'}
-				<button class="btn" onclick={sync} disabled={syncing} title="Récupérer tout de suite les parties terminées des joueurs de la run">
-					{syncing ? 'Synchronisation…' : 'Synchroniser'}
-				</button>
-			{/if}
-			{#if isOwner && run.status !== 'lobby'}
-				<a class="btn ghost" href="/runs/{run.id}/admin">Corrections</a>
-			{/if}
-		</div>
-	</header>
-
-	{#if invite}
-		<div class="card invite row">
-			<span>Lien d'invitation (valable 7 jours) :</span>
-			<code>{inviteUrl}</code>
-			<button class="btn small" onclick={copyInvite}>Copier</button>
-		</div>
-	{/if}
-
-	{#if run.status === 'lobby'}
-		<p class="card muted">
-			La run n'a pas encore commencé.
-			{isOwner ? 'Invite tes amis si besoin, puis lance-la : chacun recevra ses starters.' : "L'owner va bientôt la lancer."}
-		</p>
-	{/if}
-
-	{#if myMember?.starter_offer}
-		<section class="card starter">
-			<h2>Choisis ton starter</h2>
-			<p class="muted">Ce sera ton premier champion vivant. Choisis bien : une défaite et il meurt.</p>
-			<div class="offer">
-				{#each myMember.starter_offer as key (key)}
-					<button class="pick" onclick={() => pickStarter(key)} disabled={busy}>
-						<ChampionIcon {key} size={84} label />
-					</button>
-				{/each}
-			</div>
-		</section>
-	{/if}
-
-	{#if run.status === 'finished'}
-		<section class="card ended">
-			<h2>Run terminée</h2>
-			<p class="muted">
-				Plus aucun champion vivant. Graine du hasard révélée pour vérifier les tirages :
-				<code class="seed">{run.seed}</code>
-			</p>
-			{#if run.previous_run_id}<p class="faint"><a href="/runs/{run.previous_run_id}">Run précédente</a></p>{/if}
-		</section>
-	{/if}
-
-	<section class="members" aria-label="Joueurs">
-		{#each run.members as member (member.user_id)}
-			<MemberCard {member} runStatus={run.status} isMe={member.user_id === me} />
-		{/each}
-	</section>
-
-	<div class="columns">
-		<section class="card">
-			<h2>Historique des parties</h2>
-			{#if visibleGames.length}
-				<div class="table-wrap">
-					<table>
-						<thead>
-							<tr>
-								<th scope="col">Date</th>
-								{#if run.kind === 'team'}<th scope="col">Joueur</th>{/if}
-								<th scope="col">Champion</th>
-								<th scope="col">Type</th>
-								<th scope="col">Résultat</th>
-								<th scope="col">Kills</th>
-								<th scope="col">Captures</th>
-							</tr>
-						</thead>
-						<tbody>
-							{#each visibleGames as game (game.match_id + game.member_user_id)}
-								{@const outcome = gameOutcome(game)}
-								<tr>
-									<td class="faint">{date(game.occurred_at)}<br />{queueName(game.queue_id)}</td>
-									{#if run.kind === 'team'}<td>{names[game.member_user_id] ?? '—'}</td>{/if}
-									<td>{#if game.champion_key}<ChampionIcon key={game.champion_key} size={30} />{/if}</td>
-									<td><span class="badge" class:capture={game.game_type === 'capture'}>{gameTypeLabel(game.game_type)}</span></td>
-									<td><span class="badge {outcome.tone}">{outcome.label}</span>{#if game.manual}<span class="faint manual">manuel</span>{/if}</td>
-									<td>{Object.values(game.kills).reduce((a, b) => a + b, 0)}</td>
-									<td>
-										<div class="captures">
-											{#each game.captured as key (key)}<ChampionIcon {key} size={26} />{/each}
-											{#if hasWheel(game)}
-												<button class="btn small ghost" onclick={() => replay(game)} title="Revoir la roue" aria-label="Revoir la roue">🎡</button>
-											{/if}
-										</div>
-									</td>
-								</tr>
-							{/each}
-						</tbody>
-					</table>
-				</div>
-			{:else}
-				<p class="muted">Aucune partie pour l'instant. Lance une partie : elle sera détectée automatiquement.</p>
-			{/if}
-		</section>
-
-		<aside class="card feed">
-			<h2>Activité</h2>
-			<ol>
-				{#each lines.slice(0, 60) as line (line.key)}
-					<li class={line.tone ?? ''}>
-						<span class="icon" aria-hidden="true">{line.icon}</span>
-						<span>{line.text}</span>
-						<time class="faint" datetime={line.when}>{date(line.when)}</time>
-					</li>
-				{/each}
-			</ol>
-		</aside>
-	</div>
-
-	{#if stats.some((s) => s.champions.length)}
-		<section class="card stats">
-			<h2>Statistiques</h2>
-			<RunStats {stats} {names} />
-		</section>
-	{/if}
-
-	{#if rules}
-		<details class="card rules">
-			<summary>Règles de cette run</summary>
-			<ul>
-				<li>Starters proposés : {rules.starter?.pool_size}</li>
-				<li>Une partie de capture toutes les {rules.game_type?.capture_every} parties valides{run.kind === 'team' && rules.game_type?.counter_scope === 'team' ? " (compteur partagé par l'équipe)" : ''}</li>
-				<li>
-					{#if rules.drops?.enabled}
-						Drop : {Math.round(Number(rules.drops?.chance_per_kill ?? 0) * 100)} % par kill sur le champion tué{rules.drops?.in_capture_games ? ', aussi en partie de capture' : ''}
-					{:else}
-						Drops désactivés
+	{@const r = run}
+	<div class="page">
+		<header class="page-head">
+			<div class="titles">
+				<nav class="crumbs" aria-label="Fil d'Ariane">
+					<a href="/runs">Mes runs</a><Icon name="chevronRight" size={12} /><span aria-current="page">{run.name}</span>
+				</nav>
+				<h1>{run.name}</h1>
+				<div class="meta-line">
+					<span class="status" class:success={run.status === 'active'} class:hollow={run.status === 'lobby'}>{STATUS[run.status]}</span>
+					<span>{run.kind === 'solo' ? 'Solo' : `Équipe · ${run.members.length} joueurs`}</span>
+					<span>Règles : {run.ruleset.name}</span>
+					{#if isActiveRun && run.status !== 'finished'}<span class="status accent">Run active</span>{/if}
+					{#if run.status !== 'finished'}
+						<span class="live" class:on={connected} aria-live="polite">{connected ? 'Mises à jour en direct' : 'Reconnexion au direct…'}</span>
 					{/if}
-				</li>
-				<li>Roue : {rules.wheel?.weighting === 'kills' ? 'pondérée par le nombre de kills' : 'chances égales'}</li>
-				<li>Captures d'une partie perdue : {rules.loss?.keep_captures ? 'gardées' : 'annulées'}</li>
-				<li>Champion hors roster : {rules.off_roster?.kill_random_champion ? 'un champion vivant au hasard meurt' : 'partie ignorée'}</li>
-			</ul>
-			<p class="faint">Empreinte de la graine (publiée au lancement) : <code class="seed">{run.seed_commitment}</code></p>
-		</details>
-	{/if}
+				</div>
+			</div>
+			<div class="actions">
+				{#if run.status !== 'finished' && !isActiveRun}
+					<button class="btn" onclick={makeActive} disabled={busy}>Jouer pour cette run</button>
+				{/if}
+				{#if run.status === 'active'}
+					<button class="btn" onclick={sync} disabled={syncing} aria-busy={syncing}>
+						{#if !syncing}<Icon name="refresh" />{/if}Synchroniser les parties
+					</button>
+				{/if}
+				{#if isOwner && run.kind === 'team' && run.status !== 'finished'}
+					<button class="btn" onclick={createInvite}>Inviter des joueurs</button>
+				{/if}
+				{#if isOwner && run.status !== 'lobby'}
+					<a class="btn ghost" href="/runs/{run.id}/admin">Corriger les parties</a>
+				{/if}
+				{#if isOwner && run.status === 'lobby'}
+					<button class="btn primary" onclick={start} disabled={busy} aria-busy={busy}>Lancer la run</button>
+				{/if}
+				{#if isOwner && run.status === 'finished'}
+					<button class="btn primary" onclick={restart}>Relancer la run</button>
+				{/if}
+			</div>
+		</header>
+
+		{#if invite}
+			<div class="callout accent invite">
+				<span>Lien d'invitation, valable 7 jours :</span>
+				<code>{inviteUrl}</code>
+				<button class="btn small" onclick={copyInvite}><Icon name="copy" />Copier le lien</button>
+			</div>
+		{/if}
+
+		{#if run.status === 'lobby'}
+			<p class="callout">
+				La run n'a pas encore commencé.
+				{isOwner ? 'Invite tes amis si besoin, puis lance-la : chacun recevra ses starters.' : "L'owner va bientôt la lancer."}
+			</p>
+		{/if}
+
+		{#if run.status === 'finished'}
+			<div class="callout danger ended">
+				<p><strong>Run terminée</strong> : plus aucun champion vivant.</p>
+				<p class="muted">Graine du hasard, révélée pour vérifier les tirages : <code class="seed">{run.seed}</code></p>
+				{#if run.previous_run_id}<a href="/runs/{run.previous_run_id}">Voir la run précédente</a>{/if}
+			</div>
+		{/if}
+
+		{#if myMember?.starter_offer}
+			<section class="panel starter" aria-labelledby="starter-title">
+				<div class="stack-tight">
+					<h2 id="starter-title">Choisis ton starter</h2>
+					<p class="muted">Ce sera ton premier champion vivant. Choisis bien : une défaite et il meurt.</p>
+				</div>
+				<div class="offer">
+					{#each myMember.starter_offer as key (key)}
+						<button class="pick" onclick={() => pickStarter(key)} disabled={busy} aria-label="Choisir {champions.name(key)}">
+							<ChampionIcon {key} size={80} label />
+						</button>
+					{/each}
+				</div>
+			</section>
+		{/if}
+
+		<Tabs {tabs} label="Sections de la run">
+			{#snippet children(tab)}
+				{#if tab === 'joueurs'}
+					<div class="members">
+						{#each r.members as member (member.user_id)}
+							<MemberCard {member} runStatus={r.status} isMe={member.user_id === me} />
+						{/each}
+					</div>
+				{:else if tab === 'parties'}
+					<div class="table-frame">
+						{#if visibleGames.length}
+							<div class="table-scroll">
+								<table class="data">
+									<thead>
+										<tr>
+											<th scope="col" aria-sort="descending">Date</th>
+											{#if r.kind === 'team'}<th scope="col">Joueur</th>{/if}
+											<th scope="col">Champion</th>
+											<th scope="col">Type</th>
+											<th scope="col">Résultat</th>
+											<th scope="col" class="num">Kills</th>
+											<th scope="col">Captures</th>
+										</tr>
+									</thead>
+									<tbody>
+										{#each visibleGames as game (game.match_id + game.member_user_id)}
+											{@const outcome = gameOutcome(game)}
+											<tr>
+												<td class="nowrap">{date(game.occurred_at)}<div class="meta">{queueName(game.queue_id)}</div></td>
+												{#if r.kind === 'team'}<td>{names[game.member_user_id] ?? '—'}</td>{/if}
+												<td>
+													{#if game.champion_key}
+														<span class="champ"><ChampionIcon key={game.champion_key} size={28} />{champions.name(game.champion_key)}</span>
+													{/if}
+												</td>
+												<td class:tone-capture={game.game_type === 'capture'} class:muted={game.game_type !== 'capture'}>{gameTypeLabel(game.game_type)}</td>
+												<td>
+													<span class="status" class:success={outcome.tone === 'win'} class:danger={outcome.tone === 'loss'}>{outcome.label}</span>
+													{#if game.manual}<span class="meta manual">saisie manuelle</span>{/if}
+												</td>
+												<td class="num">{totalKills(game)}</td>
+												<td>
+													<div class="captures">
+														{#each game.captured as key (key)}<ChampionIcon {key} size={28} />{/each}
+														{#if hasWheel(game)}
+															<button class="icon-btn small" onclick={() => replay(game)} aria-label="Revoir la roue" data-tooltip="Revoir la roue">
+																<Icon name="replay" />
+															</button>
+														{/if}
+														{#if !game.captured.length && !hasWheel(game)}<span class="meta">—</span>{/if}
+													</div>
+												</td>
+											</tr>
+										{/each}
+									</tbody>
+								</table>
+							</div>
+						{:else}
+							<div class="empty">
+								<h3>Aucune partie pour l'instant</h3>
+								<p>Les parties classées et normales des joueurs sont détectées automatiquement à leur fin, puis appliquées au roster.</p>
+								{#if r.status === 'active'}
+									<button class="btn" onclick={sync} disabled={syncing} aria-busy={syncing}>Synchroniser les parties</button>
+								{/if}
+							</div>
+						{/if}
+					</div>
+				{:else if tab === 'activite'}
+					{#if lines.length}
+						<ol class="feed">
+							{#each lines.slice(0, feedLimit) as line (line.key)}
+								<li class={line.tone ?? ''}>
+									<span class="dot" aria-hidden="true"></span>
+									<span class="text">{line.text}</span>
+									<time datetime={line.when}>{date(line.when)}</time>
+								</li>
+							{/each}
+						</ol>
+						{#if lines.length > feedLimit}
+							<button class="btn more" onclick={() => (feedLimit += 40)}>Afficher plus d'activité</button>
+						{/if}
+					{:else}
+						<div class="panel empty">
+							<h3>Aucune activité</h3>
+							<p>Starters, captures, morts et fins de partie s'afficheront ici au fil de la r.</p>
+						</div>
+					{/if}
+				{:else if tab === 'stats'}
+					{#if stats.some((s) => s.champions.length)}
+						<RunStats {stats} {names} />
+					{:else}
+						<div class="panel empty">
+							<h3>Pas encore de statistiques</h3>
+							<p>Les statistiques par champion apparaissent après la première partie comptée.</p>
+						</div>
+					{/if}
+				{:else if tab === 'regles' && rules}
+					<div class="panel rules">
+						<dl>
+							<div><dt>Starters proposés</dt><dd>{rules.starter?.pool_size}</dd></div>
+							<div>
+								<dt>Parties de capture</dt>
+								<dd>Une toutes les {rules.game_type?.capture_every} parties valides{r.kind === 'team' && rules.game_type?.counter_scope === 'team' ? " (compteur partagé par l'équipe)" : ''}</dd>
+							</div>
+							<div>
+								<dt>Drops</dt>
+								<dd>
+									{#if rules.drops?.enabled}
+										{Math.round(Number(rules.drops?.chance_per_kill ?? 0) * 100)} % par kill sur le champion tué{rules.drops?.in_capture_games ? ', aussi en partie de capture' : ''}
+									{:else}
+										Désactivés
+									{/if}
+								</dd>
+							</div>
+							<div><dt>Roue</dt><dd>{rules.wheel?.weighting === 'kills' ? 'Pondérée par le nombre de kills' : 'Chances égales'}</dd></div>
+							<div><dt>Captures d'une partie perdue</dt><dd>{rules.loss?.keep_captures ? 'Gardées' : 'Annulées'}</dd></div>
+							<div><dt>Champion hors roster</dt><dd>{rules.off_roster?.kill_random_champion ? 'Un champion vivant au hasard meurt' : 'Partie ignorée'}</dd></div>
+						</dl>
+						<p class="meta">Empreinte de la graine, publiée au lancement : <code class="seed">{r.seed_commitment}</code></p>
+					</div>
+				{/if}
+			{/snippet}
+		</Tabs>
+	</div>
 
 	{#if wheelQueue[0]}
 		{@const spin = wheelQueue[0]}
 		<Wheel {spin} playerName={names[spin.member_id] ?? 'Un joueur'} onclose={closeWheel} />
 	{/if}
 {:else}
-	<p class="muted">Chargement de la run…</p>
+	<div class="page" aria-busy="true" aria-label="Chargement de la run">
+		<div class="skeleton" style="height: 72px; width: min(480px, 100%)"></div>
+		<div class="skeleton" style="height: 44px"></div>
+		<div class="members">
+			<div class="skeleton" style="height: 320px"></div>
+			<div class="skeleton" style="height: 320px"></div>
+		</div>
+	</div>
 {/if}
 
 <style>
-	.head {
-		display: flex;
-		justify-content: space-between;
-		align-items: flex-start;
-		gap: 1rem;
-		flex-wrap: wrap;
-		margin-bottom: 1.25rem;
+	.live {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-2);
+		color: var(--fg-3);
 	}
 
-	.head p {
-		margin: 0;
+	.live::before {
+		content: '';
+		width: 8px;
+		height: 8px;
+		border-radius: 50%;
+		border: 1.5px solid var(--fg-3);
 	}
 
-	.live-indicator.on {
-		color: var(--win);
+	.live.on {
+		color: var(--fg-2);
 	}
 
-	.invite,
-	.starter,
-	.ended {
-		margin-bottom: 1.25rem;
+	.live.on::before {
+		border-color: var(--success);
+		background: var(--success);
 	}
 
 	.invite code {
-		background: var(--bg-sunken);
-		padding: 0.25rem 0.5rem;
-		border-radius: 6px;
+		padding: var(--space-1) var(--space-2);
+		border-radius: var(--radius-small);
+		background: var(--surface-sunken);
 		overflow-wrap: anywhere;
+	}
+
+	.ended {
+		flex-direction: column;
+		align-items: flex-start;
+	}
+
+	.starter {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-4);
+		border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+	}
+
+	.stack-tight {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-1);
 	}
 
 	.offer {
 		display: flex;
-		gap: 1.5rem;
+		gap: var(--space-4);
 		flex-wrap: wrap;
-		margin-top: 1rem;
 	}
 
 	.pick {
-		background: none;
-		border: 2px solid var(--line-strong);
+		padding: var(--space-3) var(--space-4) var(--space-2);
+		border: 1px solid var(--border-2);
 		border-radius: var(--radius);
-		padding: 0.8rem 1rem 0.5rem;
+		background: var(--surface-2);
 		transition:
-			border-color 0.15s,
-			transform 0.15s;
+			border-color var(--motion-150) ease,
+			transform var(--motion-150) var(--ease-out);
 	}
 
 	.pick:hover:not(:disabled) {
-		border-color: var(--gold-strong);
+		border-color: var(--accent);
 		transform: translateY(-2px);
 	}
 
 	.members {
 		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-		gap: 1rem;
-		margin-bottom: 1.5rem;
+		grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+		gap: var(--space-4);
 	}
 
-	.columns {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) 340px;
-		gap: 1rem;
-		align-items: start;
+	.nowrap {
+		white-space: nowrap;
 	}
 
-	.table-wrap {
-		overflow-x: auto;
-	}
-
-	table {
-		width: 100%;
-		border-collapse: collapse;
-		font-size: 0.9rem;
-	}
-
-	th {
-		text-align: left;
-		font-weight: 600;
-		color: var(--text-dim);
-		font-size: 0.78rem;
-		text-transform: uppercase;
-		letter-spacing: 0.06em;
-		padding: 0.4rem 0.5rem;
-		border-bottom: 1px solid var(--line);
-	}
-
-	td {
-		padding: 0.45rem 0.5rem;
-		border-bottom: 1px solid var(--line);
-		vertical-align: middle;
+	.champ {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-2);
+		white-space: nowrap;
 	}
 
 	.manual {
-		margin-left: 0.4rem;
+		display: block;
 	}
 
 	.captures {
 		display: flex;
 		align-items: center;
-		gap: 0.3rem;
+		gap: var(--space-1);
 	}
 
-	.feed ol {
+	.feed {
 		list-style: none;
 		margin: 0;
-		padding: 0;
-		display: grid;
-		gap: 0.55rem;
-		max-height: 640px;
-		overflow-y: auto;
+		padding: 0 var(--space-4);
+		max-width: 760px;
+		background: var(--surface-1);
+		border: 1px solid var(--border-1);
+		border-radius: var(--radius);
+		box-shadow: var(--edge);
+	}
+
+	.feed li:last-child {
+		border-bottom: 0;
 	}
 
 	.feed li {
 		display: grid;
-		grid-template-columns: 1.5rem 1fr;
-		gap: 0 0.4rem;
-		font-size: 0.9rem;
+		grid-template-columns: 16px 1fr auto;
+		align-items: baseline;
+		gap: var(--space-3);
+		padding: var(--space-3) 0;
+		border-bottom: 1px solid var(--border-1);
+		font-size: var(--text-secondary);
 	}
 
-	.feed li time {
-		grid-column: 2;
+	.feed .dot {
+		width: 8px;
+		height: 8px;
+		border-radius: 50%;
+		background: var(--fg-3);
+		justify-self: center;
+		align-self: center;
 	}
 
-	.feed li.capture span:nth-child(2) {
+	.feed time {
+		color: var(--fg-3);
+		font-size: var(--text-meta);
+		white-space: nowrap;
+	}
+
+	.feed .capture .dot {
+		background: var(--capture);
+	}
+
+	.feed .loss .dot {
+		background: var(--danger);
+	}
+
+	.feed .warn .dot {
+		background: var(--warning);
+	}
+
+	.feed .win .dot {
+		background: var(--success);
+	}
+
+	.feed .capture .text {
 		color: var(--capture);
 	}
 
-	.feed li.loss span:nth-child(2) {
-		color: var(--loss);
+	.feed .loss .text {
+		color: var(--danger);
 	}
 
-	.feed li.warn span:nth-child(2) {
-		color: var(--warn);
+	.feed .warn .text {
+		color: var(--warning);
 	}
 
-	.feed li.win span:nth-child(2) {
-		color: var(--win);
+	.feed .win .text {
+		color: var(--success);
 	}
 
-	.rules,
-	.stats {
-		margin-top: 1.5rem;
+	.more {
+		margin-top: var(--space-4);
 	}
 
-	.rules summary {
-		cursor: pointer;
-		font-weight: 600;
+	.rules {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-4);
+		max-width: 760px;
+	}
+
+	dl {
+		margin: 0;
+		display: grid;
+	}
+
+	dl div {
+		display: grid;
+		grid-template-columns: minmax(0, 220px) 1fr;
+		gap: var(--space-4);
+		padding: var(--space-3) 0;
+		border-bottom: 1px solid var(--border-1);
+		font-size: var(--text-secondary);
+	}
+
+	dt {
+		color: var(--fg-2);
+	}
+
+	dd {
+		margin: 0;
 	}
 
 	.seed {
-		font-size: 0.75rem;
+		font-size: var(--text-meta);
 		overflow-wrap: anywhere;
 	}
 
-	@media (max-width: 960px) {
-		.columns {
-			grid-template-columns: minmax(0, 1fr);
+	@media (max-width: 767.98px) {
+		.feed li {
+			grid-template-columns: 16px 1fr;
 		}
-	}
 
-	@media (max-width: 480px) {
-		.members {
-			grid-template-columns: minmax(0, 1fr);
+		.feed time {
+			grid-column: 2;
+		}
+
+		dl div {
+			grid-template-columns: 1fr;
+			gap: var(--space-1);
 		}
 	}
 </style>

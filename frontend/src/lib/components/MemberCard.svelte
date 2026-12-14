@@ -9,8 +9,8 @@
 	const current = $derived(member.current_game);
 </script>
 
-<article class="card member" class:eliminated={member.eliminated}>
-	<header class="row">
+<article class="member" class:eliminated={member.eliminated}>
+	<header>
 		{#if member.avatar_url}
 			<img class="avatar" src={member.avatar_url} alt="" width="40" height="40" />
 		{:else}
@@ -19,17 +19,17 @@
 		<div class="who">
 			<h3>
 				{member.display_name}
-				{#if isMe}<span class="faint">(toi)</span>{/if}
+				{#if isMe}<span class="me">(toi)</span>{/if}
 			</h3>
-			<div class="row status">
+			<div class="meta-line">
 				{#if member.eliminated}
-					<span class="badge loss">Éliminé</span>
+					<span class="status danger">Éliminé</span>
 				{:else if member.in_game}
-					<span class="badge live"><span class="dot"></span>En partie</span>
+					<span class="status success">En partie</span>
 				{:else}
-					<span class="badge">Pas en partie</span>
+					<span class="status hollow">Pas en partie</span>
 				{/if}
-				{#if member.role === 'owner'}<span class="badge gold">Owner</span>{/if}
+				{#if member.role === 'owner'}<span>Owner</span>{/if}
 			</div>
 		</div>
 	</header>
@@ -38,22 +38,18 @@
 		<section class="next" aria-label="Prochaine partie">
 			{#if current && member.in_game}
 				<div class="line">
-					<span class="faint">Partie en cours</span>
-					<span class="badge" class:capture={current.game_type === 'capture'}>
-						{gameTypeLabel(current.game_type)}
-					</span>
+					<span class="muted">Partie en cours</span>
+					<span class:tone-capture={current.game_type === 'capture'}>{gameTypeLabel(current.game_type)}</span>
 				</div>
 			{/if}
 			{#if next}
 				<div class="line">
-					<span class="faint">Prochaine partie</span>
-					<span class="badge" class:capture={next.game_type === 'capture'}>
-						{gameTypeLabel(next.game_type)}
-					</span>
+					<span class="muted">Prochaine partie</span>
+					<span class:tone-capture={next.game_type === 'capture'}>{gameTypeLabel(next.game_type)}</span>
 				</div>
 				<p class="countdown">
 					{#if next.games_until_capture === 0}
-						La prochaine partie est une <strong>capture</strong>.
+						La prochaine partie est une <strong class="tone-capture">capture</strong>.
 					{:else}
 						Encore <strong>{next.games_until_capture}</strong>
 						partie{next.games_until_capture > 1 ? 's' : ''} classique{next.games_until_capture > 1 ? 's' : ''}
@@ -67,24 +63,24 @@
 	{/if}
 
 	<section aria-label="Roster vivant">
-		<h4>Roster <span class="faint">({member.alive.length})</span></h4>
+		<h4>Roster <span class="count">{member.alive.length}</span></h4>
 		{#if member.alive.length}
 			<div class="icons">
 				{#each member.alive as key (key)}
-					<ChampionIcon {key} size={46} label />
+					<ChampionIcon {key} size={44} label />
 				{/each}
 			</div>
 		{:else}
-			<p class="faint">Aucun champion vivant.</p>
+			<p class="muted secondary">Aucun champion vivant.</p>
 		{/if}
 	</section>
 
 	{#if member.dead.length}
 		<section aria-label="Cimetière">
-			<h4>Cimetière <span class="faint">({member.dead.length})</span></h4>
-			<div class="icons">
+			<h4>Cimetière <span class="count">{member.dead.length}</span></h4>
+			<div class="icons dead">
 				{#each member.dead as key (key)}
-					<ChampionIcon {key} size={34} dead />
+					<ChampionIcon {key} size={32} dead />
 				{/each}
 			</div>
 		</section>
@@ -95,84 +91,99 @@
 	.member {
 		display: flex;
 		flex-direction: column;
-		gap: 0.9rem;
+		gap: var(--space-6);
+		padding: var(--space-6);
+		background: var(--surface-1);
+		border: 1px solid var(--border-1);
+		border-radius: var(--radius);
+		box-shadow: var(--edge);
 	}
 
 	.eliminated {
-		opacity: 0.75;
+		opacity: 0.7;
+	}
+
+	header {
+		display: flex;
+		align-items: center;
+		gap: var(--space-3);
 	}
 
 	.avatar {
-		border-radius: 50%;
 		width: 40px;
 		height: 40px;
+		border-radius: 50%;
+		flex: none;
 	}
 
 	.placeholder {
 		display: grid;
 		place-items: center;
-		background: var(--line);
-		font-weight: 700;
+		background: var(--surface-2);
+		border: 1px solid var(--border-2);
+		font-weight: var(--weight-semibold);
 	}
 
-	.who h3 {
-		margin: 0;
+	.who {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-1);
 	}
 
-	.status {
-		gap: 0.4rem;
-		margin-top: 0.2rem;
+	h3 {
+		font-size: var(--text-body);
 	}
 
-	.badge.live {
-		color: var(--win);
-		border-color: rgb(89 199 122 / 0.5);
-	}
-
-	.dot {
-		width: 7px;
-		height: 7px;
-		border-radius: 50%;
-		background: var(--win);
-		animation: pulse 1.4s infinite;
-	}
-
-	@keyframes pulse {
-		50% {
-			opacity: 0.3;
-		}
+	.me {
+		color: var(--fg-3);
+		font-weight: var(--weight-regular);
 	}
 
 	.next {
-		background: var(--bg-sunken);
-		border: 1px solid var(--line);
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-2);
+		padding: var(--space-3) var(--space-4);
+		background: var(--surface-sunken);
+		border: 1px solid var(--border-1);
 		border-radius: var(--radius-small);
-		padding: 0.7rem 0.8rem;
+		font-size: var(--text-secondary);
 	}
 
 	.line {
 		display: flex;
 		justify-content: space-between;
-		align-items: center;
-		gap: 0.5rem;
+		align-items: baseline;
+		gap: var(--space-2);
 	}
 
 	.countdown {
-		margin: 0.4rem 0 0;
-		font-size: 0.9rem;
+		padding-top: var(--space-2);
+		border-top: 1px solid var(--border-1);
 	}
 
 	h4 {
-		margin: 0 0 0.45rem;
-		font-size: 0.85rem;
-		text-transform: uppercase;
-		letter-spacing: 0.08em;
-		color: var(--text-dim);
+		display: flex;
+		align-items: baseline;
+		gap: var(--space-2);
+		margin-bottom: var(--space-3);
+		font-size: var(--text-secondary);
+		font-weight: var(--weight-medium);
+		color: var(--fg-2);
+	}
+
+	.count {
+		color: var(--fg-3);
+		font-variant-numeric: tabular-nums;
 	}
 
 	.icons {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 0.6rem 1rem;
+		gap: var(--space-3) var(--space-4);
+	}
+
+	.icons.dead {
+		gap: var(--space-2);
 	}
 </style>

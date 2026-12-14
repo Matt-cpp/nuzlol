@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Dialog from '#lib/components/Dialog.svelte';
 	import { champions } from '#lib/state.svelte.ts';
 	import type { WheelSpin } from '#lib/types.ts';
 	import { finalRotation, labelPosition, sectorPath, segments, stableOffset } from '#lib/wheel.ts';
@@ -12,7 +13,10 @@
 	const SIZE = 320;
 	const R = 150;
 	const C = SIZE / 2;
-	const DURATION = 5200;
+	// Animation de jeu (pas de l'interface) : seule exception documentée aux durées 100–300 ms.
+	// Avec « réduire les animations », la roue s'arrête directement sur le résultat.
+	const REDUCED = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+	const DURATION = REDUCED ? 0 : 5200;
 	const COLORS = ['#1d3b5a', '#3a2a55', '#1f4a43', '#4d3417', '#2a3f1e', '#4a1f2e', '#203a4f', '#463f1a'];
 
 	const segs = $derived(segments(spin.candidates, spin.weights));
@@ -27,24 +31,23 @@
 		const frame = requestAnimationFrame(() => {
 			rotation = target;
 		});
-		const timer = setTimeout(() => (done = true), DURATION + 150);
+		const timer = setTimeout(() => (done = true), DURATION ? DURATION + 150 : 0);
 		return () => {
 			cancelAnimationFrame(frame);
 			clearTimeout(timer);
 		};
 	});
 
-	function onkeydown(event: KeyboardEvent) {
-		if (event.key === 'Escape') onclose();
-	}
 </script>
 
-<svelte:window {onkeydown} />
-
-<div class="backdrop" role="presentation" onclick={(e) => e.target === e.currentTarget && done && onclose()}>
-	<div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="wheel-title">
-		<h2 id="wheel-title">Roue de capture — {playerName}</h2>
-		<p class="faint">Tirage décidé et enregistré par le serveur, vérifiable en fin de run.</p>
+<Dialog
+	open
+	title="Roue de capture : {playerName}"
+	description="Tirage décidé et enregistré par le serveur, vérifiable en fin de run."
+	closeOnBackdrop={done}
+	{onclose}
+>
+	{#snippet children()}
 
 		<div class="wheel-wrap" style="--size: {SIZE}px">
 			<div class="pointer" aria-hidden="true"></div>
@@ -86,7 +89,7 @@
 			{#each segs as seg (seg.key)}
 				<li class:winner={done && seg.key === spin.result}>
 					<span>{champions.name(seg.key)}</span>
-					<span class="faint">{Math.round((seg.weight / total) * 100)} %</span>
+					<span class="odd">{Math.round((seg.weight / total) * 100)} %</span>
 				</li>
 			{/each}
 		</ul>
@@ -98,36 +101,18 @@
 				La roue tourne…
 			{/if}
 		</p>
-		<div class="row actions">
-			<button class="btn primary" onclick={onclose}>{done ? 'Fermer' : 'Passer'}</button>
-		</div>
-	</div>
-</div>
+	{/snippet}
+	{#snippet footer()}
+		<button class="btn primary" onclick={onclose}>{done ? 'Fermer' : 'Passer l’animation'}</button>
+	{/snippet}
+</Dialog>
 
 <style>
-	.backdrop {
-		position: fixed;
-		inset: 0;
-		background: rgb(0 0 0 / 0.65);
-		display: grid;
-		place-items: center;
-		z-index: 40;
-		padding: 1rem;
-	}
-
-	.dialog {
-		width: min(560px, 100%);
-		max-height: calc(100vh - 2rem);
-		overflow: auto;
-		text-align: center;
-		box-shadow: var(--shadow);
-	}
-
 	.wheel-wrap {
 		position: relative;
 		width: var(--size);
 		max-width: 100%;
-		margin: 1rem auto;
+		margin: 0 auto;
 		aspect-ratio: 1;
 	}
 
@@ -145,44 +130,49 @@
 		transform: translateX(-50%);
 		width: 0;
 		height: 0;
-		border-left: 13px solid transparent;
-		border-right: 13px solid transparent;
-		border-top: 24px solid var(--gold-strong);
-		filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.6));
+		border-left: 12px solid transparent;
+		border-right: 12px solid transparent;
+		border-top: 24px solid var(--accent);
 		z-index: 1;
 	}
 
 	.odds {
 		list-style: none;
 		padding: 0;
-		margin: 0 auto;
-		max-width: 360px;
-		text-align: left;
+		margin: var(--space-4) 0 0;
+		border: 1px solid var(--border-1);
+		border-radius: var(--radius-small);
+		font-size: var(--text-secondary);
 	}
 
 	.odds li {
 		display: flex;
 		justify-content: space-between;
-		padding: 0.25rem 0.5rem;
-		border-radius: 6px;
+		padding: var(--space-2) var(--space-3);
+	}
+
+	.odds li + li {
+		border-top: 1px solid var(--border-1);
+	}
+
+	.odd {
+		color: var(--fg-3);
+		font-variant-numeric: tabular-nums;
 	}
 
 	.odds li.winner {
-		background: var(--capture-bg);
+		background: color-mix(in srgb, var(--capture) 12%, transparent);
 		color: var(--capture);
-		font-weight: 700;
+		font-weight: var(--weight-semibold);
 	}
 
 	.result {
-		font-size: 1.1rem;
+		margin-top: var(--space-4);
 		min-height: 1.6em;
+		text-align: center;
 	}
 
 	.result strong {
 		color: var(--capture);
-	}
-
-	.actions {
-		justify-content: center;
 	}
 </style>

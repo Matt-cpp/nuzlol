@@ -9,113 +9,124 @@
 	const pct = (wins: number, games: number) => (games ? `${Math.round((wins / games) * 100)} %` : '—');
 </script>
 
-{#each stats as member (member.member_id)}
-	<section class="member">
-		{#if stats.length > 1}<h3>{names[member.member_id] ?? 'Joueur'}</h3>{/if}
-		<dl class="totals">
-			<div><dt>Parties</dt><dd>{member.games}</dd></div>
-			<div><dt>Victoires</dt><dd>{member.wins} <span class="faint">({pct(member.wins, member.games)})</span></dd></div>
-			<div><dt>Kills</dt><dd>{member.kills}</dd></div>
-			<div><dt>Captures</dt><dd>{member.captures}</dd></div>
-			<div><dt>Morts</dt><dd>{member.deaths}</dd></div>
-		</dl>
-		{#if member.champions.length}
-			<div class="table-wrap">
-				<table>
-					<thead>
-						<tr>
-							<th scope="col">Champion</th>
-							<th scope="col">Obtenu</th>
-							<th scope="col">Parties</th>
-							<th scope="col">V – D</th>
-							<th scope="col">Kills</th>
-							<th scope="col" title="Champions capturés pendant ses parties">Captures</th>
-							<th scope="col" title="Parties jouées par le joueur pendant qu'il était vivant">Durée de vie</th>
-						</tr>
-					</thead>
-					<tbody>
-						{#each member.champions as c (c.champion)}
-							<tr class:dead={c.status === 'dead'}>
-								<td><div class="champ"><ChampionIcon key={c.champion} size={28} dead={c.status === 'dead'} /> {champions.name(c.champion)}</div></td>
-								<td>{SOURCE[c.source]}</td>
-								<td>{c.games}</td>
-								<td>{c.wins} – {c.losses}</td>
-								<td>{c.kills}</td>
-								<td>{c.captures}</td>
-								<td>{c.lifetime_games} partie{c.lifetime_games > 1 ? 's' : ''}{c.status === 'dead' ? ' (mort)' : ''}</td>
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-			</div>
-		{/if}
-	</section>
-{/each}
+<div class="all">
+	{#each stats as member (member.member_id)}
+		<section class="member">
+			{#if stats.length > 1}<h3>{names[member.member_id] ?? 'Joueur'}</h3>{/if}
+			<dl class="totals">
+				<div><dt>Parties</dt><dd>{member.games}</dd></div>
+				<div><dt>Victoires</dt><dd>{member.wins} <span class="pct">{pct(member.wins, member.games)}</span></dd></div>
+				<div><dt>Kills</dt><dd>{member.kills}</dd></div>
+				<div><dt>Captures</dt><dd>{member.captures}</dd></div>
+				<div><dt>Morts</dt><dd>{member.deaths}</dd></div>
+			</dl>
+			{#if member.champions.length}
+				<div class="table-frame">
+					<div class="table-scroll">
+						<table class="data">
+							<thead>
+								<tr>
+									<th scope="col">Champion</th>
+									<th scope="col">Obtenu</th>
+									<th scope="col" class="num">Parties</th>
+									<th scope="col" class="num">V – D</th>
+									<th scope="col" class="num">Kills</th>
+									<th scope="col" class="num">Captures</th>
+									<th scope="col" class="num">Durée de vie</th>
+								</tr>
+							</thead>
+							<tbody>
+								{#each member.champions as c (c.champion)}
+									<tr class:dead={c.status === 'dead'}>
+										<td><span class="champ"><ChampionIcon key={c.champion} size={28} dead={c.status === 'dead'} />{champions.name(c.champion)}{#if c.status === 'dead'}<span class="meta">mort</span>{/if}</span></td>
+										<td>{SOURCE[c.source]}</td>
+										<td class="num">{c.games}</td>
+										<td class="num">{c.wins} – {c.losses}</td>
+										<td class="num">{c.kills}</td>
+										<td class="num">{c.captures}</td>
+										<td class="num">{c.lifetime_games} partie{c.lifetime_games > 1 ? 's' : ''}</td>
+									</tr>
+								{/each}
+							</tbody>
+						</table>
+					</div>
+				</div>
+			{/if}
+		</section>
+	{/each}
+</div>
 
 <style>
-	.member + .member {
-		margin-top: 1.5rem;
+	.all {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-8);
 	}
 
+	.member {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-4);
+	}
+
+	h3 {
+		font-size: var(--text-body);
+	}
+
+	/* Cases séparées par des filets ; la dernière ligne s'étire (pas de case vide). */
 	.totals {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 0.5rem 1.5rem;
-		margin: 0 0 0.8rem;
+		margin: 0;
+		border: 1px solid var(--border-1);
+		border-radius: var(--radius);
+		background: var(--surface-1);
+		overflow: hidden;
 	}
 
 	.totals div {
 		display: flex;
 		flex-direction: column;
+		flex: 1 1 120px;
+		gap: var(--space-1);
+		margin: -1px 0 0 -1px;
+		padding: var(--space-3) var(--space-4);
+		border-top: 1px solid var(--border-1);
+		border-left: 1px solid var(--border-1);
 	}
 
 	dt {
-		font-size: 0.75rem;
-		text-transform: uppercase;
-		letter-spacing: 0.06em;
-		color: var(--text-dim);
+		font-size: var(--text-meta);
+		line-height: var(--leading-meta);
+		color: var(--fg-2);
 	}
 
 	dd {
 		margin: 0;
-		font-size: 1.15rem;
-		font-weight: 700;
+		font-size: var(--text-h3);
+		font-weight: var(--weight-semibold);
+		line-height: var(--leading-tight);
+		font-variant-numeric: tabular-nums;
 	}
 
-	.table-wrap {
-		overflow-x: auto;
+	.pct {
+		color: var(--fg-3);
+		font-size: var(--text-secondary);
+		font-weight: var(--weight-regular);
 	}
 
-	table {
-		width: 100%;
-		border-collapse: collapse;
-		font-size: 0.9rem;
-	}
-
-	th {
-		text-align: left;
-		font-size: 0.75rem;
-		text-transform: uppercase;
-		letter-spacing: 0.06em;
-		color: var(--text-dim);
-		padding: 0.35rem 0.5rem;
-		border-bottom: 1px solid var(--line);
+	.champ {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-2);
 		white-space: nowrap;
 	}
 
 	td {
-		padding: 0.4rem 0.5rem;
-		border-bottom: 1px solid var(--line);
 		white-space: nowrap;
 	}
 
-	.champ {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-	}
-
 	tr.dead td {
-		color: var(--text-dim);
+		color: var(--fg-2);
 	}
 </style>

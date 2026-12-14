@@ -38,27 +38,28 @@
 		width: var(--size);
 		height: var(--size);
 		border-radius: var(--radius-small);
-		border: 1px solid var(--line-strong);
+		border: 1px solid var(--border-2);
 		object-fit: cover;
-		background: var(--bg-sunken);
+		background: var(--surface-sunken);
 	}
 
 	.fallback {
 		display: grid;
 		place-items: center;
-		font-size: 0.75rem;
-		color: var(--text-dim);
+		font-size: var(--text-meta);
+		color: var(--fg-2);
 	}
 
 	.dead img,
 	.dead .fallback {
 		filter: grayscale(1) brightness(0.55);
-		border-color: rgb(226 93 93 / 0.4);
+		border-color: color-mix(in srgb, var(--danger) 40%, transparent);
 	}
 
 	figcaption {
-		font-size: 0.75rem;
-		color: var(--text-dim);
+		font-size: var(--text-meta);
+		line-height: var(--leading-meta);
+		color: var(--fg-2);
 		text-align: center;
 		width: calc(var(--size) + 1.5rem);
 		overflow: hidden;
