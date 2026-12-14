@@ -43,6 +43,18 @@
 		}
 	}
 
+	async function remove(run: RunSummary) {
+		const others = run.member_count > 1 ? ` Les ${run.member_count - 1} autres joueurs la perdront aussi.` : '';
+		if (!confirm(`Supprimer définitivement « ${run.name} » et tout son historique ?${others}`)) return;
+		try {
+			await api.delete(`/runs/${run.id}`);
+			await session.refresh();
+			toasts.push(`« ${run.name} » a été supprimée`, 'success');
+		} catch (error) {
+			toasts.push(errorMessage(error), 'error');
+		}
+	}
+
 	const statusLabel = { lobby: 'En préparation', active: 'En cours', finished: 'Terminée' };
 </script>
 
@@ -108,9 +120,14 @@
 				{#if run.is_active}<span class="badge capture">Run active</span>{/if}
 			</p>
 		</div>
-		{#if run.status !== 'finished' && !run.is_active}
-			<button class="btn small" onclick={() => activate(run)}>Jouer pour cette run</button>
-		{/if}
+		<div class="row actions">
+			{#if run.status !== 'finished' && !run.is_active}
+				<button class="btn small" onclick={() => activate(run)}>Jouer pour cette run</button>
+			{/if}
+			{#if run.role === 'owner'}
+				<button class="btn small danger" onclick={() => remove(run)}>Supprimer</button>
+			{/if}
+		</div>
 	</article>
 {/snippet}
 
@@ -132,6 +149,10 @@
 
 	.run p {
 		margin: 0;
+	}
+
+	.actions {
+		justify-content: flex-end;
 	}
 
 	.create label {

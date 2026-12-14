@@ -207,6 +207,23 @@ async def test_profile_unowned_list_and_active_run(login: Login, champions: list
     assert (await alice.put("/api/me/active-run", json={"run_id": None})).status_code == 200
 
 
+async def test_owner_deletes_a_run_with_its_history(login: Login, champions: list[int]) -> None:
+    alice, bob = await login("alice"), await login("bob")
+    run_id, starter = await started_solo(alice, kind="team")
+    code = (await alice.post(f"/api/runs/{run_id}/invites", json={})).json()["code"]
+    assert (await bob.post(f"/api/invites/{code}/join")).json()["is_active"] is True
+    game = {"member_id": str(user_id(alice)), "champion": starter, "queue_id": 420, "win": True,
+            "reason": "test"}  # fmt: skip
+    assert (await alice.post(f"/api/runs/{run_id}/manual-games", json=game)).status_code == 201
+
+    assert (await bob.delete(f"/api/runs/{run_id}")).status_code == 403
+    assert (await alice.delete(f"/api/runs/{run_id}")).status_code == 204
+    assert (await alice.get(f"/api/runs/{run_id}")).status_code == 404
+    for client in (alice, bob):
+        me = (await client.get("/api/me")).json()
+        assert me["runs"] == [] and me["user"]["active_run_id"] is None
+
+
 async def test_public_metadata(login: Login, champions: list[int]) -> None:
     client = await login("alice")
     assert (await client.get("/api/health")).json() == {"status": "ok"}

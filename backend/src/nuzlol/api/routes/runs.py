@@ -8,7 +8,7 @@ from datetime import timedelta
 from fastapi import APIRouter, Query
 from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from nuzlol.api.deps import ContainerDep, CurrentUser, DbSession, MemberDep, OwnerDep
 from nuzlol.api.errors import ApiError
@@ -33,6 +33,7 @@ from nuzlol.api.views import correction_view, run_summaries, run_view
 from nuzlol.db.base import utcnow
 from nuzlol.db.models import (
     RulesetRecord,
+    Run,
     RunEffect,
     RunEvent,
     RunEventCorrection,
@@ -187,6 +188,14 @@ async def restart(membership: OwnerDep, session: DbSession, container: Container
     assert user is not None
     await session.refresh(user)
     return next(s for s in await run_summaries(session, user) if s.id == new_id)
+
+
+@router.delete("/{run_id}", status_code=204)
+async def delete_run(membership: OwnerDep, session: DbSession) -> None:
+    """Supprime définitivement la run et son historique (membres, journal, parties,
+    invitations : cascade en base). Les membres dont c'était la run active n'en ont plus."""
+    await session.execute(delete(Run).where(Run.id == membership.run.id))
+    await session.commit()
 
 
 @router.get("/{run_id}/games")
