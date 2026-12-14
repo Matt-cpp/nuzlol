@@ -9,8 +9,16 @@ from fastapi import APIRouter, Query
 from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 
-from nuzlol.api.deps import ContainerDep, CurrentUser, DbSession, MemberDep, OwnerDep
+from nuzlol.api.deps import (
+    ContainerDep,
+    CurrentUser,
+    DbSession,
+    MemberDep,
+    Membership,
+    OwnerDep,
+)
 from nuzlol.api.errors import ApiError
 from nuzlol.api.schemas import (
     CorrectionApplyIn,
@@ -43,6 +51,7 @@ from nuzlol.db.models import (
     User,
 )
 from nuzlol.domain.invites import create_invite
+from nuzlol.domain.pauses import PauseError, pause, resume
 from nuzlol.domain.stats import MemberStats, run_stats
 from nuzlol.engine import Ruleset
 from nuzlol.engine.events import GameFinished, StarterChosen
@@ -117,6 +126,37 @@ async def choose_starter(
     await container.runs.submit(membership.run.id, event, actor_id=user_id)
     await session.refresh(membership.run)
     return await run_view(session, membership.run, user_id)
+
+
+@router.post("/{run_id}/pause")
+async def pause_me(membership: MemberDep, session: DbSession, container: ContainerDep) -> RunView:
+    """Le joueur met sa participation en pause : les parties qu'il commence ne comptent plus."""
+    return await _set_paused(membership, session, container, paused=True)
+
+
+@router.post("/{run_id}/resume")
+async def resume_me(membership: MemberDep, session: DbSession, container: ContainerDep) -> RunView:
+    """Fin de la pause du joueur : ses parties comptent à nouveau."""
+    return await _set_paused(membership, session, container, paused=False)
+
+
+async def _set_paused(
+    membership: Membership, session: DbSession, container: ContainerDep, *, paused: bool
+) -> RunView:
+    run, user_id = membership.run, membership.user.id
+    try:
+        await (pause if paused else resume)(session, run, user_id, utcnow())
+        await session.commit()
+    except PauseError as exc:
+        await session.rollback()
+        raise ApiError(409, exc.code, exc.message) from exc
+    except IntegrityError as exc:  # deux demandes simultanées : une seule pause ouverte
+        await session.rollback()
+        raise ApiError(409, "already_paused", "Tu es déjà en pause") from exc
+    if container.redis is not None:
+        await RedisPublisher(container.redis).presence(run.id)
+    await session.refresh(run)
+    return await run_view(session, run, user_id)
 
 
 @router.get("/{run_id}/live", response_class=StreamingResponse)

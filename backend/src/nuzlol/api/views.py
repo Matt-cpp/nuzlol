@@ -17,6 +17,7 @@ from nuzlol.api.schemas import (
     SkippedEventView,
 )
 from nuzlol.db.models import LiveGame, RiotAccount, Run, RunMember, User
+from nuzlol.domain.pauses import open_pauses
 from nuzlol.domain.runs import CorrectionPreview
 from nuzlol.engine import Ruleset, RunState, next_game
 from nuzlol.engine.state import RunStatus
@@ -63,6 +64,7 @@ async def run_view(session: AsyncSession, run: Run, viewer: uuid.UUID) -> RunVie
             .where(LiveGame.run_id == run.id, LiveGame.ended_at.is_(None))
         )
     )
+    pauses = await open_pauses(session, run.id)
     members: list[MemberView] = []
     my_role = None
     for member, user in rows:
@@ -89,6 +91,7 @@ async def run_view(session: AsyncSession, run: Run, viewer: uuid.UUID) -> RunVie
                 starter_offer=engine_member.starter_offer if engine_member else None,
                 current_game=current,
                 next_game=next_game(state, ruleset, str(user.id)) if show_next else None,
+                paused_since=pauses.get(user.id),
             )
         )
     assert my_role is not None, "la vue d'une run est réservée à ses membres"

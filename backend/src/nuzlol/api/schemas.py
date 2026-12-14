@@ -114,6 +114,9 @@ class MemberView(BaseModel):
     starter_offer: list[int] | None
     current_game: PendingGame | None
     next_game: NextGameInfo | None
+    paused_since: datetime | None = Field(
+        default=None, description="Début de la pause en cours : ses parties ne comptent pas"
+    )
 
 
 class SyncView(BaseModel):
