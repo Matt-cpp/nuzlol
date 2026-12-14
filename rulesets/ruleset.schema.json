@@ -103,8 +103,8 @@
       "additionalProperties": false,
       "properties": {
         "keep_captures": {
-          "default": true,
-          "description": "Garder les captures (drops et roue) obtenues pendant une partie perdue. Si non, elles sont annulées",
+          "default": false,
+          "description": "Garder les captures (drops et roue) obtenues pendant une partie perdue. Si non (règle Nuzlocke classique), elles sont annulées",
           "title": "Keep Captures",
           "type": "boolean"
         }

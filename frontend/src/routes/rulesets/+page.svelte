@@ -57,7 +57,10 @@
 <div class="list">
 	<article class="card">
 		<h3>Nuzlocke classique <span class="badge gold">Par défaut</span></h3>
-		<p class="faint">Les règles du serveur, utilisées si tu n'en choisis pas d'autres.</p>
+		<p class="faint">
+			Les règles du serveur, utilisées si tu n'en choisis pas d'autres. Comme dans un Nuzlocke
+			classique, perdre une partie fait perdre ses captures (drops et roue).
+		</p>
 	</article>
 	{#each rulesets as ruleset (ruleset.id)}
 		<article class="card row item">

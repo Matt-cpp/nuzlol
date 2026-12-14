@@ -14,10 +14,10 @@ class LossConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", title="Défaite")
 
     keep_captures: bool = Field(
-        default=True,
+        default=False,
         description=(
             "Garder les captures (drops et roue) obtenues pendant une partie perdue. "
-            "Si non, elles sont annulées"
+            "Si non (règle Nuzlocke classique), elles sont annulées"
         ),
     )
 

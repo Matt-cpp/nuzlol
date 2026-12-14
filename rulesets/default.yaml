@@ -31,7 +31,7 @@ wheel:
   weighting: kills          # kills : poids = nombre de kills sur le champion | uniform
 
 loss:
-  keep_captures: true       # false : les captures d'une partie perdue sont annulées
+  keep_captures: false      # partie perdue = captures (drops et roue) perdues ; true : gardées
 
 off_roster:
   kill_random_champion: false  # true : jouer hors roster tue un champion vivant au hasard

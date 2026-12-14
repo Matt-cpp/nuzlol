@@ -83,8 +83,8 @@ def test_games_after_the_end_are_ignored() -> None:
 
 
 def test_capture_on_the_last_game_keeps_the_run_alive() -> None:
-    """Captures appliquées avant la mort : la run continue avec le champion capturé."""
-    h = solo()
+    """Captures gardées : appliquées avant la mort, la run continue avec le champion capturé."""
+    h = solo(loss={"keep_captures": True})
     to_capture_game(h)
     effects = h.play("alice", h.starter(), win=False, kills={30: 1})
     assert one(effects, WheelSpun).result == 30
@@ -241,8 +241,8 @@ def test_classic_game_has_no_wheel() -> None:
 # --- Défaite : captures gardées ou annulées ---------------------------------------------------
 
 
-def test_captures_kept_on_loss_by_default() -> None:
-    h = solo()
+def test_captures_kept_on_loss_when_configured() -> None:
+    h = solo(loss={"keep_captures": True})
     h.give("alice", 20)
     to_capture_game(h)
     h.rng = ScriptedRng({"drop:": 0.0})
@@ -251,8 +251,8 @@ def test_captures_kept_on_loss_by_default() -> None:
     assert not of_type(effects, CapturesCancelled)
 
 
-def test_captures_cancelled_on_loss_when_configured() -> None:
-    h = solo(loss={"keep_captures": False})
+def test_captures_cancelled_on_loss_by_default() -> None:
+    h = solo()
     h.give("alice", 20)
     to_capture_game(h)
     h.rng = ScriptedRng({"drop:": 0.0})
@@ -265,7 +265,7 @@ def test_captures_cancelled_on_loss_when_configured() -> None:
 
 
 def test_cancelled_captures_on_last_champion_end_the_run() -> None:
-    h = solo(loss={"keep_captures": False})
+    h = solo()
     to_capture_game(h)
     effects = h.play("alice", h.starter(), win=False, kills={30: 1})
     assert one(effects, RunEnded)
